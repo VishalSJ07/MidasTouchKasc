@@ -1,0 +1,181 @@
+@import "tailwindcss";
+
+:root {
+  --bg-navy: #0F172E;
+  --bg-navy-deep: #0B1124;
+  --bg-burgundy: #5A141B;
+  --bg-crimson: #7B1620;
+  --bg-crimson-dark: #4E1017;
+  --bg-parchment: #E8DAC0;
+  --bg-parchment-light: #F4EBDA;
+  --bg-parchment-card: #EFE3CA;
+  --bg-header: #F6EEDB;
+  --border-gold: #C89F48;
+  --border-parchment: #B9A378;
+  --border-navy: #253256;
+  --accent-gold: #C9A24A;
+  --accent-gold-bright: #E4C26B;
+  --accent-gold-hover: #DDB963;
+  --text-light: #F5EEDB;
+  --text-light-muted: #CBD2E4;
+  --text-ink: #241914;
+  --text-ink-muted: #5C4B3B;
+  --text-crimson: #7A1620;
+  --header-indigo: #2E3192;
+  --font-blackletter: 'UnifrakturMaguntia', 'Cormorant Garamond', Georgia, serif;
+  --font-serif: 'Cormorant Garamond', Georgia, serif;
+  --font-sans: 'Source Sans 3', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 72px;
+  }
+
+  body {
+    background-color: var(--bg-navy-deep);
+    color: var(--text-light);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.6;
+    overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background-color: var(--accent-gold);
+    color: #1A1008;
+  }
+
+  section[id] {
+    scroll-margin-top: 72px;
+  }
+}
+
+.font-blackletter {
+  font-family: var(--font-blackletter);
+  font-weight: 400;
+}
+
+.font-royal-serif {
+  font-family: var(--font-serif);
+}
+
+/* Shared 1200px container aligned across all sections */
+.site-container {
+  max-width: 1200px;
+  margin-inline: auto;
+  padding-inline: 16px;
+}
+
+@media (min-width: 640px) {
+  .site-container {
+    padding-inline: 24px;
+  }
+}
+
+/* Aged Parchment Surface Texture */
+.bg-parchment-textured {
+  background-color: var(--bg-parchment);
+  background-image:
+    radial-gradient(ellipse at 20% 20%, rgba(255, 250, 235, 0.45) 0%, transparent 55%),
+    radial-gradient(ellipse at 85% 75%, rgba(181, 152, 102, 0.18) 0%, transparent 55%),
+    repeating-linear-gradient(
+      0deg,
+      rgba(130, 102, 60, 0.025) 0px,
+      rgba(130, 102, 60, 0.025) 1px,
+      transparent 1px,
+      transparent 4px
+    );
+}
+
+/* Crimson Damask Background for Registration Section */
+.bg-crimson-damask {
+  background-color: var(--bg-crimson-dark);
+  background-image:
+    radial-gradient(circle at 50% 45%, rgba(132, 24, 34, 0.55) 0%, rgba(58, 10, 16, 0.92) 78%),
+    repeating-linear-gradient(
+      45deg,
+      rgba(200, 159, 72, 0.04) 0px,
+      rgba(200, 159, 72, 0.04) 1px,
+      transparent 1px,
+      transparent 18px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(200, 159, 72, 0.04) 0px,
+      rgba(200, 159, 72, 0.04) 1px,
+      transparent 1px,
+      transparent 18px
+    );
+}
+
+/* Night Sky Texture for Hero & About */
+.bg-royal-night {
+  background-color: var(--bg-navy);
+  background-image:
+    radial-gradient(circle at 75% 32%, rgba(201, 162, 74, 0.12) 0%, transparent 45%),
+    linear-gradient(180deg, #0B1226 0%, #121C38 100%);
+}
+
+/* Heraldic Swallow-Tail Banner Clip */
+.heraldic-pennant {
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 89%, 0 100%);
+}
+
+/* Subtle 150-200ms transitions */
+.ui-transition {
+  transition-property: color, background-color, border-color, opacity, transform, box-shadow;
+  transition-duration: 180ms;
+  transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+:where(a, button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--accent-gold);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  body {
+    background: #ffffff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  body * {
+    visibility: hidden;
+  }
+
+  #entry-pass-printable,
+  #entry-pass-printable * {
+    visibility: visible;
+  }
+
+  #entry-pass-printable {
+    position: fixed;
+    left: 50%;
+    top: 24px;
+    transform: translateX(-50%);
+    width: min(640px, 94vw);
+    box-shadow: none !important;
+  }
+}

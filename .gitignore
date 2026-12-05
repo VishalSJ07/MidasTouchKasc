@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+client/dist/
+client/dist-ssr/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# Environment & secrets
+.env
+.env.*
+*.local
+
+# Runtime user data, secrets, and uploads
+server/data/registrations.json
+server/data/admin-auth.json
+server/uploads/*
+!server/uploads/.gitkeep
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/

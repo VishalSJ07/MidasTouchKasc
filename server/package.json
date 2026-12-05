@@ -1,0 +1,17 @@
+{
+  "name": "midas-touch-server",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "@tesseract.js-data/eng": "^1.0.0",
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "jimp": "^2.3.0",
+    "tesseract.js": "^7.0.0"
+  }
+}

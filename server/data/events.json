@@ -1,0 +1,21 @@
+[
+  {
+    "id": "event-1796448362714",
+    "eventNumber": 1,
+    "name": "CURTAIN CALL",
+    "category": "DRAMA",
+    "tagline": "",
+    "description": "",
+    "date": "March 2027",
+    "time": "10:00 AM",
+    "venue": "KASC Campus, Coimbatore",
+    "teamType": "8",
+    "maxSeats": 50,
+    "prizePool": "Trophies + Merit Certificates",
+    "rules": [],
+    "coordinatorName": "",
+    "coordinatorContact": "",
+    "registrationFee": 0,
+    "feeType": "per_member"
+  }
+]
