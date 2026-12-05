@@ -181,8 +181,32 @@ export default function Hero({ onRegisterClick }) {
       className="bg-royal-night relative overflow-hidden border-b-2 border-[#C9A24A]/65 py-10 sm:py-12 lg:py-14"
     >
       <div className="site-container grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-10">
-        {/* Left Column: Royal Blackletter Title & CTAs */}
+        {/* Left Column: Official Seal, Royal Blackletter Title & CTAs */}
         <div className="lg:col-span-6">
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.45, delay: 0.04 }}
+            className="mb-5 flex items-center gap-4"
+          >
+            <motion.img
+              whileHover={{ scale: 1.06, rotate: -2 }}
+              src={`${import.meta.env.BASE_URL}assets/midas-touch-logo.png`}
+              alt="Midas Touch official crest — PG Department of English, KASC"
+              width={96}
+              height={96}
+              className="h-20 w-20 shrink-0 rounded-full object-contain drop-shadow-[0_6px_18px_rgba(228,194,107,0.35)] sm:h-24 sm:w-24"
+            />
+            <div className="border-l border-[#C9A24A]/55 pl-3.5">
+              <p className="text-[12px] font-bold uppercase tracking-[0.16em] text-[#E4C26B]">
+                PG Department of English
+              </p>
+              <p className="font-royal-serif text-[16px] font-semibold text-[#F5EEDB]/90">
+                Official Conclave Crest
+              </p>
+            </div>
+          </motion.div>
+
           <h1 className="font-blackletter text-[52px] leading-[1.0] tracking-normal text-[#F4E3B4] sm:text-[66px] lg:text-[78px]">
             <motion.span
               initial={{ opacity: 0, y: 18 }}

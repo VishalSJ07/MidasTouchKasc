@@ -497,9 +497,18 @@ export default function AdminDashboard({ onBackToSite }) {
               <span className="hidden sm:inline">Website</span>
             </button>
 
-            <span className="font-royal-serif text-[20px] font-bold text-[#F5F1E6]">
-              Midas Touch <span className="text-[#C9A24A]">'27</span> Admin
-            </span>
+            <div className="flex items-center gap-2.5">
+              <img
+                src={`${import.meta.env.BASE_URL}assets/midas-touch-logo.png`}
+                alt="Midas Touch logo"
+                width={32}
+                height={32}
+                className="h-8 w-8 shrink-0 rounded-full object-contain"
+              />
+              <span className="font-royal-serif text-[20px] font-bold text-[#F5F1E6]">
+                Midas Touch <span className="text-[#C9A24A]">'27</span> Admin
+              </span>
+            </div>
           </div>
 
           <div className="flex items-center gap-2">

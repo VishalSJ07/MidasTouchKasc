@@ -162,15 +162,24 @@ export default function DelegatePassModal({ data, onClose }) {
           >
             {/* Header Bar */}
             <div className="mb-3 flex flex-wrap items-start justify-between gap-2.5 border-b border-[#D8C8A6] pb-3">
-              <div>
-                <div className="font-royal-serif text-[20px] font-bold leading-tight text-[#7A1620]">
-                  Midas Touch '27
-                </div>
-                <div className="text-[12px] font-semibold text-[#241914]">
-                  Kongunadu Arts and Science College (Autonomous)
-                </div>
-                <div className="text-[11px] text-[#5C4B3B]">
-                  National Level Inter-Collegiate Conclave · Coimbatore
+              <div className="flex items-center gap-3">
+                <img
+                  src={`${import.meta.env.BASE_URL}assets/midas-touch-logo.png`}
+                  alt="Midas Touch crest"
+                  width={52}
+                  height={52}
+                  className="h-12 w-12 shrink-0 rounded-full object-contain drop-shadow-xs sm:h-[52px] sm:w-[52px]"
+                />
+                <div>
+                  <div className="font-royal-serif text-[20px] font-bold leading-tight text-[#7A1620]">
+                    Midas Touch '27
+                  </div>
+                  <div className="text-[12px] font-semibold text-[#241914]">
+                    Kongunadu Arts and Science College (Autonomous)
+                  </div>
+                  <div className="text-[11px] text-[#5C4B3B]">
+                    PG Department of English · Coimbatore
+                  </div>
                 </div>
               </div>
               <div className="text-left sm:text-right">

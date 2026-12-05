@@ -27,9 +27,16 @@ export default function Navbar({ onRegisterClick }) {
           href="#home"
           whileHover={{ scale: 1.03 }}
           whileTap={{ scale: 0.98 }}
-          className="ui-transition font-royal-serif text-[21px] font-bold tracking-wide text-[#E8C56E] hover:text-[#F6DF9C]"
+          className="ui-transition flex items-center gap-2.5 font-royal-serif text-[21px] font-bold tracking-wide text-[#E8C56E] hover:text-[#F6DF9C]"
         >
-          Midas Touch '27
+          <img
+            src={`${import.meta.env.BASE_URL}assets/midas-touch-logo.png`}
+            alt="Midas Touch logo"
+            width={40}
+            height={40}
+            className="h-9 w-9 shrink-0 rounded-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)] sm:h-10 sm:w-10"
+          />
+          <span>Midas Touch '27</span>
         </motion.a>
 
         {/* Desktop Links + Gold Register Button */}

@@ -23,15 +23,25 @@ export default function Footer() {
       >
         <div className="grid grid-cols-1 gap-10 md:grid-cols-12">
           {/* College Identity */}
-          <div className="flex items-start gap-4 md:col-span-5">
-            <div className="shrink-0 rounded-full border border-[#C9A24A]/70 bg-[#FAF7F0] p-1">
+          <div className="flex items-start gap-3.5 md:col-span-5">
+            <div className="flex shrink-0 items-center gap-2">
+              <div className="rounded-full border border-[#C9A24A]/70 bg-[#FAF7F0] p-1">
+                <img
+                  src={`${import.meta.env.BASE_URL}assets/kasc-crest.png`}
+                  alt="Kongunadu Arts and Science College crest"
+                  width={52}
+                  height={52}
+                  loading="lazy"
+                  className="h-12 w-12 object-contain mix-blend-multiply"
+                />
+              </div>
               <img
-                src={`${import.meta.env.BASE_URL}assets/kasc-crest.png`}
-                alt="Kongunadu Arts and Science College crest"
-                width={52}
-                height={52}
+                src={`${import.meta.env.BASE_URL}assets/midas-touch-logo.png`}
+                alt="Midas Touch logo"
+                width={56}
+                height={56}
                 loading="lazy"
-                className="h-12 w-12 object-contain mix-blend-multiply"
+                className="h-13 w-13 shrink-0 rounded-full object-contain"
               />
             </div>
             <div>
