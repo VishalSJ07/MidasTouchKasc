@@ -554,6 +554,13 @@ export default function RegistrationForm({ events = [], preselectedEventId = nul
         body: JSON.stringify(payload),
       });
 
+      const contentType = response.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) {
+        throw new Error(
+          'Registration backend is unavailable in this static preview. Run the Node server to submit registrations.'
+        );
+      }
+
       const data = await response.json();
 
       if (!response.ok || !data.success) {

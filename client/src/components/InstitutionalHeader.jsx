@@ -15,7 +15,7 @@ export default function InstitutionalHeader() {
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.45, delay: 0.08 }}
           whileHover={{ scale: 1.05 }}
-          src="/assets/kasc-crest.png"
+          src={`${import.meta.env.BASE_URL}assets/kasc-crest.png`}
           alt="Kongunadu Arts and Science College crest"
           width={112}
           height={112}
@@ -45,7 +45,7 @@ export default function InstitutionalHeader() {
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.45, delay: 0.08 }}
           whileHover={{ scale: 1.05 }}
-          src="/assets/kasc-53-emblem.png"
+          src={`${import.meta.env.BASE_URL}assets/kasc-53-emblem.png`}
           alt="53 years of educational excellence emblem"
           width={112}
           height={112}

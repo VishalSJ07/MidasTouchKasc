@@ -18,6 +18,30 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 
+const FALLBACK_EVENTS = [
+  {
+    id: 'event-1796448362714',
+    eventNumber: 1,
+    name: 'CURTAIN CALL',
+    category: 'DRAMA',
+    tagline: '',
+    description: '',
+    date: 'March 2027',
+    time: '10:00 AM',
+    venue: 'KASC Campus, Coimbatore',
+    teamType: '8',
+    maxSeats: 50,
+    registeredCount: 0,
+    availableSeats: 50,
+    prizePool: 'Trophies + Merit Certificates',
+    rules: [],
+    coordinatorName: '',
+    coordinatorContact: '',
+    registrationFee: 0,
+    feeType: 'per_member',
+  },
+];
+
 function GoldDiamondDivider({ light = false }) {
   return (
     <div className="mx-auto mt-3 flex items-center justify-center gap-3" aria-hidden="true">
@@ -98,12 +122,17 @@ export default function App() {
     try {
       setLoadingEvents(true);
       const res = await fetch('/api/events');
+      const contentType = res.headers.get('content-type') || '';
+      if (!res.ok || !contentType.includes('application/json')) {
+        throw new Error('Events API unavailable');
+      }
       const data = await res.json();
       if (data.success) {
         setEvents(data.events);
       }
     } catch (err) {
       console.error('Error loading events:', err);
+      setEvents((prev) => (prev.length > 0 ? prev : FALLBACK_EVENTS));
     } finally {
       setLoadingEvents(false);
     }

@@ -26,7 +26,7 @@ export default function Footer() {
           <div className="flex items-start gap-4 md:col-span-5">
             <div className="shrink-0 rounded-full border border-[#C9A24A]/70 bg-[#FAF7F0] p-1">
               <img
-                src="/assets/kasc-crest.png"
+                src={`${import.meta.env.BASE_URL}assets/kasc-crest.png`}
                 alt="Kongunadu Arts and Science College crest"
                 width={52}
                 height={52}
