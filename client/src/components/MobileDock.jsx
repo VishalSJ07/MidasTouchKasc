@@ -1,16 +1,146 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import { Home, Trophy, Calendar, Camera, Phone, UserCheck } from 'lucide-react';
 
-const MOBILE_ITEMS = [
+const DOCK_ITEMS = [
   { id: 'home', href: '#home', label: 'Home', Icon: Home },
   { id: 'events', href: '#events', label: 'Events', Icon: Trophy },
   { id: 'about', href: '#about', label: 'About', Icon: Calendar },
   { id: 'gallery', href: '#gallery', label: 'Gallery', Icon: Camera },
   { id: 'contact', href: '#contact', label: 'Contact', Icon: Phone },
+  { id: 'register', href: '#register', label: 'Register', Icon: UserCheck },
 ];
 
+const LAST_INDEX = DOCK_ITEMS.length - 1;
+
+const ACTIVE_CAPSULE_STYLE = {
+  background: 'linear-gradient(165deg, #8F1F29 0%, #581017 100%)',
+  boxShadow:
+    '0 4px 10px rgba(88,16,23,0.34), inset 0 1px 0 rgba(255,242,208,0.35)',
+};
+
+const REGISTER_IDLE_STYLE = {
+  background: 'linear-gradient(165deg, #F6E2A6 0%, #DFBE67 100%)',
+  boxShadow:
+    'inset 0 1px 0 rgba(255,250,234,0.75), 0 1px 2px rgba(74,48,18,0.18)',
+};
+
 export default function MobileDock({ activePage = 'home', onRegisterClick }) {
-  const isRegisterActive = activePage === 'register';
+  const trackRef = useRef(null);
+  const dragStateRef = useRef({
+    active: false,
+    pointerId: null,
+    startX: 0,
+    moved: false,
+    lastSlot: 0,
+  });
+  const suppressClickRef = useRef(false);
+
+  const [dragSlot, setDragSlot] = useState(null);
+
+  const activeIndex = DOCK_ITEMS.findIndex((item) => item.id === activePage);
+  const isDragging = dragSlot !== null;
+  const visualSlot = isDragging ? dragSlot : activeIndex;
+  const highlightedIndex =
+    visualSlot >= 0 ? Math.max(0, Math.min(LAST_INDEX, Math.round(visualSlot))) : -1;
+  const showCapsule = visualSlot >= 0;
+
+  const slotFromClientX = (clientX) => {
+    const el = trackRef.current;
+    if (!el) return 0;
+    const rect = el.getBoundingClientRect();
+    if (!rect.width) return 0;
+    const slotWidth = rect.width / DOCK_ITEMS.length;
+    const raw = (clientX - rect.left) / slotWidth - 0.5;
+    return Math.max(0, Math.min(LAST_INDEX, raw));
+  };
+
+  const navigateToItem = (item) => {
+    if (!item || item.id === activePage) return;
+    if (item.id === 'register') {
+      if (onRegisterClick) onRegisterClick();
+      return;
+    }
+    if (window.location.hash !== item.href) {
+      window.location.hash = item.href;
+    }
+  };
+
+  const handlePointerDown = (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const el = trackRef.current;
+    if (!el) return;
+    suppressClickRef.current = false;
+    const initialSlot = slotFromClientX(e.clientX);
+    dragStateRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      moved: false,
+      lastSlot: initialSlot,
+    };
+  };
+
+  const handlePointerMove = (e) => {
+    const drag = dragStateRef.current;
+    if (!drag.active || drag.pointerId !== e.pointerId) return;
+
+    const dx = Math.abs(e.clientX - drag.startX);
+    if (!drag.moved) {
+      if (dx < 6) return;
+      drag.moved = true;
+      suppressClickRef.current = true;
+      try {
+        trackRef.current?.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture errors on browsers that disallow capture for this pointer
+      }
+    }
+
+    const nextSlot = slotFromClientX(e.clientX);
+    drag.lastSlot = nextSlot;
+    setDragSlot(nextSlot);
+  };
+
+  const finishDrag = (e, shouldCommit) => {
+    const drag = dragStateRef.current;
+    if (!drag.active || drag.pointerId !== e.pointerId) return;
+
+    if (drag.moved) {
+      try {
+        trackRef.current?.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore release errors
+      }
+      if (shouldCommit) {
+        const targetIndex = Math.max(0, Math.min(LAST_INDEX, Math.round(drag.lastSlot)));
+        navigateToItem(DOCK_ITEMS[targetIndex]);
+      }
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 0);
+    }
+
+    dragStateRef.current = {
+      active: false,
+      pointerId: null,
+      startX: 0,
+      moved: false,
+      lastSlot: 0,
+    };
+    setDragSlot(null);
+  };
+
+  const handleItemClick = (e, isRegister) => {
+    if (suppressClickRef.current) {
+      e.preventDefault();
+      e.stopPropagation();
+      suppressClickRef.current = false;
+      return;
+    }
+    if (isRegister && onRegisterClick) {
+      onRegisterClick();
+    }
+  };
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-2.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] md:hidden print:hidden">
@@ -20,10 +150,11 @@ export default function MobileDock({ activePage = 'home', onRegisterClick }) {
           background: 'linear-gradient(180deg, #FFFDF7 0%, #F6EDE0 100%)',
           boxShadow:
             '0 12px 30px rgba(8,4,6,0.38), 0 2px 0 #A27E35, inset 0 1px 0 #FFFFFF, inset 0 0 0 3px #FAF2E4, inset 0 0 0 4px rgba(201,162,74,0.3)',
+          WebkitTouchCallout: 'none',
         }}
-        className="pointer-events-auto relative flex h-[64px] w-full max-w-[400px] items-center justify-between gap-0.5 rounded-full border-[1.5px] border-[#C9A24A] px-2.5"
+        className="pointer-events-auto relative flex h-[64px] w-full max-w-[400px] select-none items-center rounded-full border-[1.5px] border-[#C9A24A] px-4"
       >
-        {/* Subtle left & right brass diamond accents */}
+        {/* Subtle left & right brass diamond accents with clearance from outer pills */}
         <span
           aria-hidden="true"
           className="pointer-events-none absolute left-1.5 top-1/2 h-1.5 w-1.5 -translate-y-1/2 rotate-45 bg-[#C9A24A]"
@@ -33,82 +164,106 @@ export default function MobileDock({ activePage = 'home', onRegisterClick }) {
           className="pointer-events-none absolute right-1.5 top-1/2 h-1.5 w-1.5 -translate-y-1/2 rotate-45 bg-[#C9A24A]"
         />
 
-        {MOBILE_ITEMS.map(({ id, href, label, Icon }) => {
-          const isActive = activePage === id;
-          return (
-            <a
-              key={id}
-              href={href}
-              aria-label={label}
-              aria-current={isActive ? 'page' : undefined}
-              style={
-                isActive
-                  ? {
-                      background: 'linear-gradient(165deg, #8F1F29 0%, #581017 100%)',
-                      boxShadow:
-                        '0 4px 10px rgba(88,16,23,0.34), inset 0 1px 0 rgba(255,242,208,0.35)',
-                    }
-                  : undefined
-              }
-              className={`ui-transition relative flex h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-full border outline-none focus-visible:ring-2 focus-visible:ring-[#C9A24A] ${
-                isActive
-                  ? 'border-[#C9A24A] text-[#FAF1DC]'
-                  : 'border-transparent text-[#463022] active:scale-95 hover:bg-[#EFE4CF] hover:text-[#7A1620]'
-              }`}
-            >
-              <Icon
-                className="h-[18px] w-[18px] shrink-0"
-                strokeWidth={isActive ? 2.15 : 1.75}
-                aria-hidden="true"
-              />
-              <span
-                className={`font-engraved whitespace-nowrap text-[8.5px] leading-none ${
-                  isActive ? 'font-bold text-[#F5E3B3]' : 'font-semibold text-[#5C4434]'
-                }`}
-              >
-                {label}
-              </span>
-            </a>
-          );
-        })}
-
-        <button
-          type="button"
-          onClick={onRegisterClick}
-          aria-label="Register"
-          aria-current={isRegisterActive ? 'page' : undefined}
-          style={
-            isRegisterActive
-              ? {
-                  background: 'linear-gradient(165deg, #8F1F29 0%, #581017 100%)',
-                  boxShadow:
-                    '0 4px 10px rgba(88,16,23,0.34), inset 0 1px 0 rgba(255,242,208,0.35)',
-                }
-              : {
-                  background: 'linear-gradient(165deg, #F6E2A6 0%, #DFBE67 100%)',
-                  boxShadow:
-                    'inset 0 1px 0 rgba(255,250,234,0.75), 0 1px 2px rgba(74,48,18,0.18)',
-                }
-          }
-          className={`no-depth ui-transition relative flex h-[48px] flex-1 flex-col items-center justify-center gap-0.5 rounded-full border outline-none focus-visible:ring-2 focus-visible:ring-[#C9A24A] cursor-pointer ${
-            isRegisterActive
-              ? 'border-[#C9A24A] text-[#FAF1DC]'
-              : 'border-[#C9A24A] text-[#3B210B] active:scale-95'
-          }`}
+        {/* Touch-slide track containing all 6 slots and the sliding active capsule */}
+        <div
+          ref={trackRef}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={(e) => finishDrag(e, true)}
+          onPointerCancel={(e) => finishDrag(e, false)}
+          style={{ touchAction: 'none' }}
+          className="relative grid h-[46px] w-full grid-cols-6 items-stretch"
         >
-          <UserCheck
-            className="h-[18px] w-[18px] shrink-0"
-            strokeWidth={isRegisterActive ? 2.15 : 1.95}
-            aria-hidden="true"
-          />
+          {/* Idle gold backing strictly aligned to slot 6 so the crimson capsule glides over it */}
           <span
-            className={`font-engraved whitespace-nowrap text-[8.5px] leading-none font-bold ${
-              isRegisterActive ? 'text-[#F5E3B3]' : 'text-[#3B210B]'
-            }`}
-          >
-            Register
-          </span>
-        </button>
+            aria-hidden="true"
+            style={{
+              ...REGISTER_IDLE_STYLE,
+              width: `calc(100% / ${DOCK_ITEMS.length})`,
+            }}
+            className="pointer-events-none absolute inset-y-0 right-0 z-0 rounded-full border border-[#C9A24A]"
+          />
+
+          {/* Sliding crimson enamel indicator */}
+          {showCapsule && (
+            <span
+              aria-hidden="true"
+              style={{
+                ...ACTIVE_CAPSULE_STYLE,
+                width: `calc(100% / ${DOCK_ITEMS.length})`,
+                transform: `translate3d(${visualSlot * 100}%, 0, 0) scale(${isDragging ? 1.06 : 1})`,
+                transition: isDragging
+                  ? 'box-shadow 140ms ease'
+                  : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease',
+              }}
+              className="pointer-events-none absolute inset-y-0 left-0 z-10 rounded-full border border-[#C9A24A] will-change-transform"
+            />
+          )}
+
+          {DOCK_ITEMS.map(({ id, href, label, Icon }, index) => {
+            const isRegister = id === 'register';
+            const isHighlighted = index === highlightedIndex;
+            const isCurrent = activePage === id;
+
+            const content = (
+              <>
+                <Icon
+                  className="h-[17px] w-[17px] shrink-0"
+                  strokeWidth={isHighlighted ? 2.15 : isRegister ? 1.95 : 1.75}
+                  aria-hidden="true"
+                />
+                <span
+                  className={`font-engraved whitespace-nowrap text-[8px] leading-none ${
+                    isHighlighted
+                      ? 'font-bold text-[#F5E3B3]'
+                      : isRegister
+                        ? 'font-bold text-[#3B210B]'
+                        : 'font-semibold text-[#5C4434]'
+                  }`}
+                >
+                  {label}
+                </span>
+              </>
+            );
+
+            const itemClasses = `no-depth relative z-20 flex h-full w-full flex-col items-center justify-center gap-0.5 rounded-full outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[#C9A24A] ${
+              isHighlighted
+                ? 'text-[#FAF1DC]'
+                : isRegister
+                  ? 'text-[#3B210B]'
+                  : 'text-[#463022] hover:text-[#7A1620]'
+            }`;
+
+            if (isRegister) {
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={(e) => handleItemClick(e, true)}
+                  aria-label={label}
+                  aria-current={isCurrent ? 'page' : undefined}
+                  className={`${itemClasses} cursor-pointer`}
+                >
+                  {content}
+                </button>
+              );
+            }
+
+            return (
+              <a
+                key={id}
+                href={href}
+                draggable={false}
+                onClick={(e) => handleItemClick(e, false)}
+                aria-label={label}
+                aria-current={isCurrent ? 'page' : undefined}
+                className={itemClasses}
+              >
+                {content}
+              </a>
+            );
+          })}
+        </div>
       </nav>
     </div>
   );
