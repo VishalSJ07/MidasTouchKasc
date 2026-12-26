@@ -404,7 +404,7 @@ export default function EditEventModal({ event, onClose, onSave, onDeleteRequest
               <button
                 type="button"
                 onClick={() => setShowAdvanced((v) => !v)}
-                className="ui-transition flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-[13px] font-semibold text-[#5C3D2E] hover:text-[#7A1620] cursor-pointer"
+                className="no-depth ui-transition flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-[13px] font-semibold text-[#5C3D2E] hover:text-[#7A1620] cursor-pointer"
               >
                 <span className="inline-flex items-center gap-2">
                   <Sparkles className="h-4 w-4 text-[#C9971C]" />

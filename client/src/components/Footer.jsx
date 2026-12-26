@@ -20,7 +20,7 @@ export default function Footer({ topColor = '#E8DAC0' }) {
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, amount: 0.2 }}
         transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
-        className="site-container py-10 sm:py-12 md:pb-32"
+        className="site-container py-10 pb-28 sm:py-12 sm:pb-28 md:pb-32"
       >
         <div className="grid grid-cols-1 gap-8 md:grid-cols-12 md:gap-10">
           {/* College Identity */}

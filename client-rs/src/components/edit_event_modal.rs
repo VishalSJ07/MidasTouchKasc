@@ -345,7 +345,7 @@ pub fn EditEventModal(
                             <button
                                 type="button"
                                 on:click=move |_| show_advanced.update(|v| *v = !*v)
-                                class="ui-transition flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-[13px] font-semibold text-[#5C3D2E] hover:text-[#7A1620] cursor-pointer"
+                                class="no-depth ui-transition flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-[13px] font-semibold text-[#5C3D2E] hover:text-[#7A1620] cursor-pointer"
                             >
                                 <span class="inline-flex items-center gap-2">
                                     <IconSparkles class="h-4 w-4 text-[#C9971C]" />

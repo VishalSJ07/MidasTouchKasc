@@ -683,7 +683,7 @@ pub fn AdminDashboard(on_back_to_site: Callback<()>) -> impl IntoView {
                                                                         *cur = Some(id_toggle.clone());
                                                                     }
                                                                 })
-                                                                class="flex w-full items-center justify-between text-[12px] font-medium text-[#7A5A46] hover:text-[#7A1620] cursor-pointer"
+                                                                class="no-depth flex w-full items-center justify-between text-[12px] font-medium text-[#7A5A46] hover:text-[#7A1620] cursor-pointer"
                                                             >
                                                                 <span>{format!("Sheet columns ({col_count})")}</span>
                                                                 <Show
@@ -798,7 +798,7 @@ pub fn AdminDashboard(on_back_to_site: Callback<()>) -> impl IntoView {
                                 type="button"
                                 on:click=move |_| search_query.set(String::new())
                                 aria-label="Clear search"
-                                class="absolute right-2.5 text-[#7A5A46] hover:text-[#7A1620] cursor-pointer"
+                                class="no-depth absolute right-2.5 text-[#7A5A46] hover:text-[#7A1620] cursor-pointer"
                             >
                                 <IconX class="h-4 w-4" />
                             </button>
@@ -854,7 +854,7 @@ pub fn AdminDashboard(on_back_to_site: Callback<()>) -> impl IntoView {
                         <button
                             type="button"
                             on:click=move |_| selected_event_filter.set("all".to_string())
-                            class="font-bold text-[#7A1620] underline underline-offset-2 hover:text-[#4E1017] cursor-pointer"
+                            class="no-depth font-bold text-[#7A1620] underline underline-offset-2 hover:text-[#4E1017] cursor-pointer"
                         >
                             "Show all"
                         </button>
@@ -1158,7 +1158,7 @@ pub fn AdminDashboard(on_back_to_site: Callback<()>) -> impl IntoView {
                                                 type="button"
                                                 on:click=move |_| show_passcode.update(|v| *v = !*v)
                                                 aria-label=move || if show_passcode.get() { "Hide passcode" } else { "Show passcode" }
-                                                class="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#7A5A46] hover:text-[#7A1620] cursor-pointer"
+                                                class="no-depth absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#7A5A46] hover:text-[#7A1620] cursor-pointer"
                                             >
                                                 <Show
                                                     when=move || show_passcode.get()
@@ -1189,7 +1189,7 @@ pub fn AdminDashboard(on_back_to_site: Callback<()>) -> impl IntoView {
                                     <button
                                         type="button"
                                         on:click=move |_| on_back_to_site.run(())
-                                        class="ui-transition text-[13.5px] font-medium text-[#6B4A35] hover:text-[#7A1620] cursor-pointer"
+                                        class="no-depth ui-transition text-[13.5px] font-medium text-[#6B4A35] hover:text-[#7A1620] cursor-pointer"
                                     >
                                         "← Back to website"
                                     </button>
@@ -1528,7 +1528,7 @@ pub fn AdminDashboard(on_back_to_site: Callback<()>) -> impl IntoView {
                                                 type="button"
                                                 on:click=move |_| toasts.update(|list| list.retain(|t| t.id != tid))
                                                 aria-label="Dismiss"
-                                                class="text-[#7A5A46] hover:text-[#7A1620] cursor-pointer"
+                                                class="no-depth text-[#7A5A46] hover:text-[#7A1620] cursor-pointer"
                                             >
                                                 <IconX class="h-4 w-4" />
                                             </button>

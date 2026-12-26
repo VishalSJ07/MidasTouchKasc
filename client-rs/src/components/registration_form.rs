@@ -113,7 +113,8 @@ fn WaxSealStamp(unrolled: RwSignal<bool>) -> impl IntoView {
                 text-anchor="middle"
                 fill="#F4E2B5"
                 font-size="24"
-                style="font-family: UnifrakturMaguntia, Georgia, serif;"
+                font-weight="700"
+                style="font-family: 'Playfair Display', 'Lora', Georgia, serif;"
             >
                 "'27"
             </text>

@@ -252,7 +252,7 @@ pub fn GallerySection() -> impl IntoView {
                                                     current_index.set(idx);
                                                 }
                                             }
-                                            class="relative aspect-[16/9] w-full overflow-hidden bg-[#E8DAC0] cursor-pointer"
+                                            class="no-depth relative aspect-[16/9] w-full overflow-hidden bg-[#E8DAC0] cursor-pointer"
                                             aria-label=format!("Open {} photo", item.title)
                                         >
                                             <img

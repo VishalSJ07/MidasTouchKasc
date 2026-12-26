@@ -23,9 +23,11 @@
   --text-ink-muted: #5C4B3B;
   --text-crimson: #7A1620;
   --header-indigo: #2E3192;
-  --font-blackletter: 'UnifrakturMaguntia', 'Cormorant Garamond', Georgia, serif;
-  --font-serif: 'Cormorant Garamond', Georgia, serif;
-  --font-sans: 'Source Sans 3', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-serif: 'Lora', 'Playfair Display', Georgia, serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+  --font-blackletter: 'Playfair Display', 'Lora', Georgia, serif;
+  --font-engraved: var(--font-sans);
 }
 
 @layer base {
@@ -44,8 +46,13 @@
     font-family: var(--font-sans);
     font-size: 16px;
     line-height: 1.6;
+    letter-spacing: 0.008em;
+    font-optical-sizing: auto;
+    font-feature-settings: "kern" 1, "liga" 1;
+    text-rendering: optimizeLegibility;
     overflow-x: hidden;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   ::selection {
@@ -60,11 +67,42 @@
 
 .font-blackletter {
   font-family: var(--font-blackletter);
-  font-weight: 400;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  font-feature-settings: "kern" 1, "liga" 1;
+  text-rendering: optimizeLegibility;
+}
+
+.font-engraved {
+  font-family: var(--font-engraved);
+  letter-spacing: 0.05em;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 .font-royal-serif {
   font-family: var(--font-serif);
+  font-optical-sizing: auto;
+  font-variant-numeric: lining-nums;
+  font-feature-settings: "kern" 1, "liga" 1;
+  letter-spacing: -0.005em;
+}
+
+code,
+pre,
+kbd,
+samp,
+.font-mono {
+  font-family: var(--font-mono);
+}
+
+/* Crisp engraved micro-texture on primary buttons & uppercase labels */
+button,
+.btn-depth {
+  letter-spacing: 0.015em;
+}
+
+h1, h2, h3 {
+  text-rendering: optimizeLegibility;
 }
 
 .no-scrollbar {
@@ -137,6 +175,42 @@
   transition-property: color, background-color, border-color, opacity, transform, box-shadow;
   transition-duration: 180ms;
   transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* ---- Tactile 3D depth effect for buttons & button-styled CTAs ---- */
+button:not(:disabled):not(.mt-app-shell-dismiss):not([role="tab"]):not(.no-depth),
+.btn-depth {
+  box-shadow:
+    0 3px 0 0 rgba(28, 14, 8, 0.3),
+    0 6px 12px -2px rgba(28, 14, 8, 0.22),
+    inset 0 1px 0 0 rgba(255, 250, 232, 0.34),
+    inset 0 -1px 0 0 rgba(0, 0, 0, 0.16);
+  transition-property: color, background-color, border-color, opacity, transform, box-shadow;
+  transition-duration: 150ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+button:not(:disabled):not(.mt-app-shell-dismiss):not([role="tab"]):not(.no-depth):hover,
+.btn-depth:hover {
+  transform: translateY(-1.5px);
+  box-shadow:
+    0 4.5px 0 0 rgba(28, 14, 8, 0.34),
+    0 10px 20px -4px rgba(28, 14, 8, 0.28),
+    inset 0 1px 0 0 rgba(255, 250, 232, 0.44),
+    inset 0 -1px 0 0 rgba(0, 0, 0, 0.18);
+}
+
+button:not(:disabled):not(.mt-app-shell-dismiss):not([role="tab"]):not(.no-depth):active,
+.btn-depth:active {
+  transform: translateY(2px);
+  box-shadow:
+    0 1px 0 0 rgba(28, 14, 8, 0.3),
+    0 2px 4px -1px rgba(28, 14, 8, 0.2),
+    inset 0 2px 3px 0 rgba(0, 0, 0, 0.24);
+}
+
+button:disabled {
+  box-shadow: none;
 }
 
 /* ---- Mobile-only "Recent Apps" Push Drawer (< 768px) ---- */

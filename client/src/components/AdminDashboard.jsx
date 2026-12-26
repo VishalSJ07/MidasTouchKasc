@@ -197,7 +197,7 @@ function ToastViewport({ toasts, onDismiss, onDownload }) {
                   type="button"
                   onClick={() => onDismiss(toast.id)}
                   aria-label="Dismiss"
-                  className="text-[#7A5A46] hover:text-[#7A1620] cursor-pointer"
+                  className="no-depth text-[#7A5A46] hover:text-[#7A1620] cursor-pointer"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -642,7 +642,7 @@ export default function AdminDashboard({ onBackToSite }) {
                     type="button"
                     onClick={() => setShowPasscode((prev) => !prev)}
                     aria-label={showPasscode ? 'Hide passcode' : 'Show passcode'}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#7A5A46] hover:text-[#7A1620] cursor-pointer"
+                    className="no-depth absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#7A5A46] hover:text-[#7A1620] cursor-pointer"
                   >
                     {showPasscode ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
@@ -669,7 +669,7 @@ export default function AdminDashboard({ onBackToSite }) {
               <button
                 type="button"
                 onClick={onBackToSite}
-                className="ui-transition text-[13.5px] font-medium text-[#6B4A35] hover:text-[#7A1620] cursor-pointer"
+                className="no-depth ui-transition text-[13.5px] font-medium text-[#6B4A35] hover:text-[#7A1620] cursor-pointer"
               >
                 ← Back to website
               </button>
@@ -1039,7 +1039,7 @@ export default function AdminDashboard({ onBackToSite }) {
                               <button
                                 type="button"
                                 onClick={() => setExpandedSheetId(isExpanded ? null : ev.id)}
-                                className="flex w-full items-center justify-between text-[12px] font-medium text-[#7A5A46] hover:text-[#7A1620] cursor-pointer"
+                                className="no-depth flex w-full items-center justify-between text-[12px] font-medium text-[#7A5A46] hover:text-[#7A1620] cursor-pointer"
                               >
                                 <span>Sheet columns ({sheet.columnLabels.length})</span>
                                 {isExpanded ? (
@@ -1152,7 +1152,7 @@ export default function AdminDashboard({ onBackToSite }) {
                       type="button"
                       onClick={() => setSearchQuery('')}
                       aria-label="Clear search"
-                      className="absolute right-2.5 text-[#7A5A46] hover:text-[#7A1620] cursor-pointer"
+                      className="no-depth absolute right-2.5 text-[#7A5A46] hover:text-[#7A1620] cursor-pointer"
                     >
                       <X className="h-4 w-4" />
                     </button>
@@ -1201,7 +1201,7 @@ export default function AdminDashboard({ onBackToSite }) {
                   <button
                     type="button"
                     onClick={() => setSelectedEventFilter('all')}
-                    className="font-bold text-[#7A1620] underline underline-offset-2 hover:text-[#4E1017] cursor-pointer"
+                    className="no-depth font-bold text-[#7A1620] underline underline-offset-2 hover:text-[#4E1017] cursor-pointer"
                   >
                     Show all
                   </button>

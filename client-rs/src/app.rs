@@ -8,6 +8,7 @@ use crate::components::footer::Footer;
 use crate::components::gallery_section::GallerySection;
 use crate::components::hero::Hero;
 use crate::components::institutional_header::InstitutionalHeader;
+use crate::components::mobile_dock::MobileDock;
 use crate::components::navbar::Navbar;
 use crate::components::registration_form::RegistrationForm;
 use crate::icons::{
@@ -567,7 +568,7 @@ pub fn App() -> impl IntoView {
                                                 style="transform-origin: top center;"
                                                 class=move || {
                                                     let cursor = if events.get().is_empty() { "cursor-default" } else { "cursor-pointer mt-pennant-hover" };
-                                                    format!("ui-transition group relative w-full drop-shadow-[0_10px_14px_rgba(32,20,12,0.22)] {cursor}")
+                                                    format!("no-depth ui-transition group relative w-full drop-shadow-[0_10px_14px_rgba(32,20,12,0.22)] {cursor}")
                                                 }
                                             >
                                                 <div class=format!("heraldic-pennant relative flex min-h-[172px] flex-col items-center justify-center px-3 pt-5 pb-8 text-center sm:min-h-[245px] sm:px-5 sm:pt-7 sm:pb-12 {bg_cls}")>
@@ -725,7 +726,7 @@ pub fn App() -> impl IntoView {
                         </button>
                         <a
                             href="#events"
-                            class="ui-transition inline-flex h-11 items-center justify-center rounded-[5px] border border-[#C9A24A] bg-[#F4EBDA] px-6 text-[15px] font-semibold text-[#4E1017] hover:bg-[#FFF9ED]"
+                            class="btn-depth ui-transition inline-flex h-11 items-center justify-center rounded-[5px] border border-[#C9A24A] bg-[#F4EBDA] px-6 text-[15px] font-semibold text-[#4E1017] hover:bg-[#FFF9ED]"
                         >
                             "View events"
                         </a>
@@ -842,17 +843,17 @@ pub fn App() -> impl IntoView {
                                             <path d="M126 12 L134 120" fill="none" stroke="#C5B083" stroke-width="3.5" />
                                             <path d="M22 114 C96 86, 178 66, 298 22" fill="none" stroke="#A68C58" stroke-width="8" stroke-linecap="round" />
                                             <path d="M22 114 C96 86, 178 66, 298 22" fill="none" stroke="#F4EBDA" stroke-width="4.5" stroke-linecap="round" />
-                                            <text x="84" y="102" transform="rotate(-17 84 102)" fill="#6E5738" font-size="8.5" font-weight="600" style="font-family: Source Sans 3, sans-serif;">
+                                            <text x="84" y="102" transform="rotate(-17 84 102)" fill="#6E5738" font-size="8.5" font-weight="600" style="font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
                                                 "Mettupalayam Rd · NH 181"
                                             </text>
                                             <rect x="132" y="34" width="54" height="30" rx="3" fill="#D9C59A" stroke="#9C8454" stroke-width="1" />
                                             <path d="M159 14 C152 14 147 19 147 26 C147 35 159 48 159 48 C159 48 171 35 171 26 C171 19 166 14 159 14 Z" fill="#7A1620" stroke="#C9A24A" stroke-width="1.8" />
                                             <circle cx="159" cy="26" r="4" fill="#FAF1DC" />
                                             <rect x="178" y="14" width="84" height="27" rx="3" fill="#FAF4E6" fill-opacity="0.92" stroke="#B9A378" stroke-width="0.8" />
-                                            <text x="184" y="26" fill="#241914" font-size="10" font-weight="700" style="font-family: Cormorant Garamond, Georgia, serif;">
+                                            <text x="184" y="26" fill="#241914" font-size="10" font-weight="700" style="font-family: 'Lora', 'Playfair Display', Georgia, serif;">
                                                 "KASC Campus"
                                             </text>
-                                            <text x="184" y="36" fill="#5C4B3B" font-size="8" style="font-family: Source Sans 3, sans-serif;">
+                                            <text x="184" y="36" fill="#5C4B3B" font-size="8" style="font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
                                                 "G.N. Mills Post"
                                             </text>
                                             <g transform="translate(284, 98)" stroke="#7A1620" stroke-width="1.1" fill="none">
@@ -1083,6 +1084,9 @@ pub fn App() -> impl IntoView {
                     view! { <Footer top_color=top_color /> }
                 }}
                 </div>
+
+                // Mobile-Only Floating Pill Dock (< 768px; slides with the app card)
+                <MobileDock active_page=active_page_sig on_register_click=go_to_register />
             </div>
 
             // Desktop-Only macOS-Style Floating Dock (>= 768px)

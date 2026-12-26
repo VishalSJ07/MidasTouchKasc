@@ -85,7 +85,7 @@ pub fn Hero(on_register_click: Callback<()>) -> impl IntoView {
                         class="mt-anim-fade-up mx-auto mb-4 inline-block border-b border-[#C9A24A]/60 pb-2 lg:mx-0 lg:mb-5 lg:border-b-0 lg:border-l-2 lg:border-[#C9A24A]/70 lg:pb-0 lg:pl-3.5"
                         style="animation-delay: 40ms;"
                     >
-                        <p class="text-[11.5px] font-bold uppercase tracking-[0.16em] text-[#E4C26B] sm:text-[12px]">
+                        <p class="font-engraved text-[11.5px] font-bold uppercase tracking-[0.14em] text-[#E4C26B] sm:text-[12px]">
                             "PG Department of English"
                         </p>
                         <p class="font-royal-serif text-[15px] font-semibold text-[#F5EEDB]/90 sm:text-[16px]">
@@ -143,7 +143,7 @@ pub fn Hero(on_register_click: Callback<()>) -> impl IntoView {
 
                         <a
                             href="#events"
-                            class="ui-transition mt-btn-hover inline-flex h-12 items-center justify-center rounded-[5px] border border-[#C9A24A] bg-[#F4EBDA] px-4 text-[14.5px] font-semibold text-[#4E1017] hover:bg-[#FFF9ED] sm:h-11 sm:px-6 sm:text-[15px]"
+                            class="btn-depth ui-transition mt-btn-hover inline-flex h-12 items-center justify-center rounded-[5px] border border-[#C9A24A] bg-[#F4EBDA] px-4 text-[14.5px] font-semibold text-[#4E1017] hover:bg-[#FFF9ED] sm:h-11 sm:px-6 sm:text-[15px]"
                         >
                             "View events"
                         </a>

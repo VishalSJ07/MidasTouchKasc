@@ -10,7 +10,7 @@ pub fn Footer(#[prop(default = "#E8DAC0")] top_color: &'static str) -> impl Into
                 style=format!("background-color: {top_color}; background-image: repeating-linear-gradient(90deg, #101422 0 42px, transparent 42px 84px);")
             />
 
-            <div class="site-container py-10 sm:py-12 md:pb-32">
+            <div class="site-container py-10 pb-28 sm:py-12 sm:pb-28 md:pb-32">
                 <div class="grid grid-cols-1 gap-8 md:grid-cols-12 md:gap-10">
                     <div class="flex items-start gap-3.5 md:col-span-5">
                         <div class="flex shrink-0 items-center gap-2">

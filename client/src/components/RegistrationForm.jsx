@@ -176,7 +176,8 @@ function WaxSealStamp({ hasUnrolled, shouldReduceMotion }) {
         textAnchor="middle"
         fill="#F4E2B5"
         fontSize="24"
-        style={{ fontFamily: 'UnifrakturMaguntia, Georgia, serif' }}
+        fontWeight="700"
+        style={{ fontFamily: "'Playfair Display', 'Lora', Georgia, serif" }}
       >
         '27
       </text>

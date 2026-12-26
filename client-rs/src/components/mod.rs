@@ -8,5 +8,6 @@ pub mod footer;
 pub mod gallery_section;
 pub mod hero;
 pub mod institutional_header;
+pub mod mobile_dock;
 pub mod navbar;
 pub mod registration_form;

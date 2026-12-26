@@ -233,7 +233,7 @@ export default function GallerySection() {
                       if (isCenter) handleOpenPhoto(item);
                       else setCurrentIndex(idx);
                     }}
-                    className="relative aspect-[16/9] w-full overflow-hidden bg-[#E8DAC0] cursor-pointer"
+                    className="no-depth relative aspect-[16/9] w-full overflow-hidden bg-[#E8DAC0] cursor-pointer"
                     aria-label={`Open ${item.title} photo`}
                   >
                     <img

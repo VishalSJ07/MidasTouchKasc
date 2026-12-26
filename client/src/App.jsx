@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import InstitutionalHeader from './components/InstitutionalHeader';
 import Navbar from './components/Navbar';
 import DesktopDock from './components/DesktopDock';
+import MobileDock from './components/MobileDock';
 import Hero from './components/Hero';
 import EventCard from './components/EventCard';
 import EventDetailsModal from './components/EventDetailsModal';
@@ -639,7 +640,7 @@ export default function App() {
                             }
                             whileTap={{ scale: 0.98 }}
                             style={{ transformOrigin: 'top center' }}
-                            className={`ui-transition group relative w-full drop-shadow-[0_10px_14px_rgba(32,20,12,0.22)] ${
+                            className={`no-depth ui-transition group relative w-full drop-shadow-[0_10px_14px_rgba(32,20,12,0.22)] ${
                               events.length > 0 ? 'cursor-pointer' : 'cursor-default'
                             }`}
                           >
@@ -847,7 +848,7 @@ export default function App() {
                   </button>
                   <a
                     href="#events"
-                    className="ui-transition inline-flex h-11 items-center justify-center rounded-[5px] border border-[#C9A24A] bg-[#F4EBDA] px-6 text-[15px] font-semibold text-[#4E1017] hover:bg-[#FFF9ED]"
+                    className="btn-depth ui-transition inline-flex h-11 items-center justify-center rounded-[5px] border border-[#C9A24A] bg-[#F4EBDA] px-6 text-[15px] font-semibold text-[#4E1017] hover:bg-[#FFF9ED]"
                   >
                     View events
                   </a>
@@ -1019,7 +1020,7 @@ export default function App() {
                               fill="#6E5738"
                               fontSize="8.5"
                               fontWeight="600"
-                              style={{ fontFamily: 'Source Sans 3, sans-serif' }}
+                              style={{ fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" }}
                             >
                               Mettupalayam Rd · NH 181
                             </text>
@@ -1038,7 +1039,7 @@ export default function App() {
                               fill="#241914"
                               fontSize="10"
                               fontWeight="700"
-                              style={{ fontFamily: 'Cormorant Garamond, Georgia, serif' }}
+                              style={{ fontFamily: "'Lora', 'Playfair Display', Georgia, serif" }}
                             >
                               KASC Campus
                             </text>
@@ -1047,7 +1048,7 @@ export default function App() {
                               y="36"
                               fill="#5C4B3B"
                               fontSize="8"
-                              style={{ fontFamily: 'Source Sans 3, sans-serif' }}
+                              style={{ fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" }}
                             >
                               G.N. Mills Post
                             </text>
@@ -1083,6 +1084,9 @@ export default function App() {
         {/* Castle Battlement Footer */}
         <Footer topColor={footerTopColor} />
         </div>
+
+        {/* Mobile-Only Floating Pill Dock (< 768px; slides with the app card) */}
+        <MobileDock activePage={currentView} onRegisterClick={goToRegister} />
       </div>
 
       {/* Desktop-Only macOS-Style Floating Dock (>= 768px) */}
