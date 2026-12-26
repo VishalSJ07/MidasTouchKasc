@@ -43,7 +43,7 @@ pub fn Footer(#[prop(default = "#E8DAC0")] top_color: &'static str) -> impl Into
                                 "(Autonomous), Coimbatore"
                             </p>
                             <p class="mt-2 text-[14px] text-[#E4C26B]">
-                                "Midas Touch '27"
+                                "Midas Touch"
                             </p>
                         </div>
                     </div>

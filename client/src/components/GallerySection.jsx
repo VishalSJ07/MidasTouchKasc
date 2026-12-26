@@ -19,7 +19,7 @@ const GALLERY_ITEMS = [
     number: '01',
     title: 'Grand Inauguration',
     caption:
-      'Opening ceremony and lamp lighting welcoming inter-collegiate delegations to Midas Touch \'27 inside the Main Auditorium.',
+      'Opening ceremony and lamp lighting welcoming inter-collegiate delegations to Midas Touch inside the Main Auditorium.',
     category: 'Ceremony',
     tags: ['Ceremony', 'Day 1', 'Main Auditorium'],
     Icon: Sparkles,
@@ -190,14 +190,14 @@ export default function GallerySection() {
             const hasPhoto = Boolean(item.imageUrl);
 
             const transform = isCenter
-              ? 'translateX(0%) scale(1)'
+              ? 'translate3d(0%, 0, 0) scale(1)'
               : isLeft
-              ? 'translateX(-60%) scale(0.84)'
+              ? 'translate3d(-60%, 0, 0) scale(0.84)'
               : isRight
-              ? 'translateX(60%) scale(0.84)'
+              ? 'translate3d(60%, 0, 0) scale(0.84)'
               : offset < 0
-              ? 'translateX(-85%) scale(0.75)'
-              : 'translateX(85%) scale(0.75)';
+              ? 'translate3d(-85%, 0, 0) scale(0.75)'
+              : 'translate3d(85%, 0, 0) scale(0.75)';
 
             const cardStyle = {
               transform,
@@ -206,8 +206,10 @@ export default function GallerySection() {
               background: isCenter
                 ? 'linear-gradient(135deg, #FFFBF3 0%, #FAF2E3 56%, #F4E8D4 100%)'
                 : '#EFE3CA',
+              backfaceVisibility: 'hidden',
+              willChange: 'transform, opacity',
               transition:
-                'transform 0.52s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.4s ease, box-shadow 0.4s ease',
+                'transform 0.44s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.34s ease',
             };
 
             return (
@@ -325,7 +327,7 @@ export default function GallerySection() {
                   aria-selected={isActive}
                   aria-label={`Show ${item.title}`}
                   onClick={() => setCurrentIndex(idx)}
-                  className={`h-2 rounded-full transition-all duration-300 cursor-pointer ${
+                  className={`h-2 rounded-full transition-[width,background-color] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer ${
                     isActive
                       ? 'w-7 bg-[#7A1620]'
                       : 'w-2 bg-[#CBB99B] hover:bg-[#9E845C]'

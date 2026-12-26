@@ -146,7 +146,7 @@ export default function DelegatePassModal({ data, onClose }) {
                 />
                 <div>
                   <div className="font-royal-serif text-[20px] font-bold leading-tight text-[#7A1620]">
-                    Midas Touch '27
+                    Midas Touch
                   </div>
                   <div className="text-[12px] font-semibold text-[#241914]">
                     Kongunadu Arts and Science College (Autonomous)

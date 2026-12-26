@@ -48,6 +48,24 @@ fn slot_from_client_x(track_ref: NodeRef<html::Div>, client_x: i32) -> f64 {
     raw.clamp(0.0, LAST_INDEX)
 }
 
+fn apply_capsule_transform(capsule_ref: NodeRef<html::Span>, slot: f64, dragging: bool) {
+    let Some(el) = capsule_ref.get_untracked() else {
+        return;
+    };
+    let style = web_sys::HtmlElement::style(&el);
+    let transition = if dragging {
+        "none"
+    } else {
+        "transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease"
+    };
+    let scale = if dragging { "1.06" } else { "1" };
+    let _ = style.set_property("transition", transition);
+    let _ = style.set_property(
+        "transform",
+        &format!("translate3d({}%, 0, 0) scale({scale})", slot * 100.0),
+    );
+}
+
 #[component]
 pub fn MobileDock(
     active_page: Signal<String>,
@@ -55,13 +73,15 @@ pub fn MobileDock(
     #[prop(optional)] on_preview_change: Option<Callback<(Option<&'static str>, bool)>>,
 ) -> impl IntoView {
     let track_ref: NodeRef<html::Div> = NodeRef::new();
-    let drag_slot = RwSignal::new(Option::<f64>::None);
+    let capsule_ref: NodeRef<html::Span> = NodeRef::new();
+    let drag_highlight = RwSignal::new(Option::<usize>::None);
     let drag_active = StoredValue::new(false);
     let drag_pointer_id = StoredValue::new(0i32);
     let drag_start_x = StoredValue::new(0i32);
     let drag_moved = StoredValue::new(false);
     let drag_last_slot = StoredValue::new(0.0f64);
     let drag_last_idx = StoredValue::new(-1i32);
+    let raf_pending = StoredValue::new(false);
     let suppress_click = StoredValue::new(false);
 
     let active_index = move || {
@@ -69,13 +89,7 @@ pub fn MobileDock(
         DOCK_ITEMS.iter().position(|(id, _, _)| *id == current)
     };
 
-    let highlighted_index = move || {
-        if let Some(slot) = drag_slot.get() {
-            Some(slot.round().clamp(0.0, LAST_INDEX) as usize)
-        } else {
-            active_index()
-        }
-    };
+    let highlighted_index = move || drag_highlight.get().or_else(active_index);
 
     let navigate_to_index = move |idx: usize| {
         let Some((id, href, _)) = DOCK_ITEMS.get(idx).copied() else {
@@ -124,13 +138,27 @@ pub fn MobileDock(
             if let Some(el) = track_ref.get_untracked() {
                 let _ = el.set_pointer_capture(ev.pointer_id());
             }
+            let init_idx = drag_last_idx.get_value().clamp(0, 5) as usize;
+            drag_highlight.set(Some(init_idx));
         }
         let next = slot_from_client_x(track_ref, ev.client_x());
         let next_idx = next.round().clamp(0.0, LAST_INDEX) as usize;
         drag_last_slot.set_value(next);
-        drag_slot.set(Some(next));
+
+        // Coalesce transform writes onto native display vsync (60/90/120/144Hz)
+        if !raf_pending.get_value() {
+            raf_pending.set_value(true);
+            request_animation_frame(move || {
+                raf_pending.set_value(false);
+                if drag_active.get_value() && drag_moved.get_value() {
+                    apply_capsule_transform(capsule_ref, drag_last_slot.get_value(), true);
+                }
+            });
+        }
+
         if drag_last_idx.get_value() != next_idx as i32 {
             drag_last_idx.set_value(next_idx as i32);
+            drag_highlight.set(Some(next_idx));
             if let Some(cb) = on_preview_change {
                 if let Some((id, _, _)) = DOCK_ITEMS.get(next_idx).copied() {
                     cb.run((Some(id), false));
@@ -157,17 +185,26 @@ pub fn MobileDock(
         drag_active.set_value(false);
         drag_moved.set_value(false);
         drag_last_idx.set_value(-1);
-        drag_slot.set(None);
         if was_moved {
             let target_id = DOCK_ITEMS.get(target_idx).map(|(id, _, _)| *id);
             let will_navigate = commit
                 && target_id.is_some_and(|id| active_page.get_untracked() != id);
+            let rest_idx = if will_navigate {
+                target_idx
+            } else {
+                let cur = active_page.get_untracked();
+                DOCK_ITEMS.iter().position(|(id, _, _)| *id == cur).unwrap_or(0)
+            };
+            apply_capsule_transform(capsule_ref, rest_idx as f64, false);
+            drag_highlight.set(None);
             if let Some(cb) = on_preview_change {
                 cb.run((None, !will_navigate));
             }
             if will_navigate {
                 navigate_to_index(target_idx);
             }
+        } else {
+            drag_highlight.set(None);
         }
     };
 
@@ -175,7 +212,7 @@ pub fn MobileDock(
         <div class="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-2.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] md:hidden print:hidden">
             <nav
                 aria-label="Mobile dock navigation"
-                style="background: linear-gradient(180deg, #FFFDF7 0%, #F6EDE0 100%); box-shadow: 0 12px 30px rgba(8,4,6,0.38), 0 2px 0 #A27E35, inset 0 1px 0 #FFFFFF, inset 0 0 0 3px #FAF2E4, inset 0 0 0 4px rgba(201,162,74,0.3); -webkit-touch-callout: none;"
+                style="background: linear-gradient(180deg, #FFFDF7 0%, #F6EDE0 100%); box-shadow: 0 12px 30px rgba(8,4,6,0.38), 0 2px 0 #A27E35, inset 0 1px 0 #FFFFFF, inset 0 0 0 3px #FAF2E4, inset 0 0 0 4px rgba(201,162,74,0.3); -webkit-touch-callout: none; backface-visibility: hidden;"
                 class="pointer-events-auto relative flex h-[64px] w-full max-w-[400px] select-none items-center rounded-full border-[1.5px] border-[#C9A24A] px-4"
             >
                 <span
@@ -203,30 +240,22 @@ pub fn MobileDock(
                         class="pointer-events-none absolute inset-y-0 right-0 z-0 rounded-full border border-[#C9A24A]"
                     />
 
-                    // Sliding crimson enamel indicator
-                    {move || {
-                        let slot = drag_slot.get().or_else(|| active_index().map(|i| i as f64));
-                        let is_dragging = drag_slot.get().is_some();
-                        slot.map(|val| {
-                            let pct = val * 100.0;
-                            let scale = if is_dragging { "1.06" } else { "1" };
-                            let transition = if is_dragging {
-                                "box-shadow 140ms ease"
-                            } else {
-                                "transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease"
-                            };
-                            let style_str = format!(
-                                "width: calc(100% / 6); background: linear-gradient(165deg, #8F1F29 0%, #581017 100%); box-shadow: 0 4px 10px rgba(88,16,23,0.34), inset 0 1px 0 rgba(255,242,208,0.35); transform: translate3d({pct}%, 0, 0) scale({scale}); transition: {transition};"
-                            );
-                            view! {
-                                <span
-                                    aria-hidden="true"
-                                    style=style_str
-                                    class="pointer-events-none absolute inset-y-0 left-0 z-10 rounded-full border border-[#C9A24A] will-change-transform"
-                                />
-                            }
-                        })
-                    }}
+                    // Sliding crimson enamel indicator (direct rAF GPU transform while dragging)
+                    <span
+                        node_ref=capsule_ref
+                        aria-hidden="true"
+                        style=move || {
+                            let cur_idx = active_index();
+                            let visible = drag_highlight.get().is_some() || cur_idx.is_some();
+                            let opacity = if visible { "1" } else { "0" };
+                            let slot = cur_idx.unwrap_or(0) as f64;
+                            format!(
+                                "width: calc(100% / 6); opacity: {opacity}; backface-visibility: hidden; background: linear-gradient(165deg, #8F1F29 0%, #581017 100%); box-shadow: 0 4px 10px rgba(88,16,23,0.34), inset 0 1px 0 rgba(255,242,208,0.35); transform: translate3d({}%, 0, 0) scale(1); transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;",
+                                slot * 100.0
+                            )
+                        }
+                        class="pointer-events-none absolute inset-y-0 left-0 z-10 rounded-full border border-[#C9A24A] will-change-transform"
+                    />
 
                     {DOCK_ITEMS
                         .iter()

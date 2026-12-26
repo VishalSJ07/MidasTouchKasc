@@ -179,7 +179,7 @@ function WaxSealStamp({ hasUnrolled, shouldReduceMotion }) {
         fontWeight="700"
         style={{ fontFamily: "'Playfair Display', 'Lora', Georgia, serif" }}
       >
-        '27
+        MT
       </text>
     </motion.svg>
   );

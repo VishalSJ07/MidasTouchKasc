@@ -1,8 +1,20 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Calendar, MapPin } from 'lucide-react';
 import { motion } from 'framer-motion';
 
 function ConclaveCrestShowcase() {
+  const [flipCount, setFlipCount] = useState(0);
+  const [isFlipping, setIsFlipping] = useState(false);
+
+  const triggerCoinFlip = () => {
+    if (!window.matchMedia?.('(max-width: 767px)').matches) return;
+    if (isFlipping) return;
+    setFlipCount((c) => c + 1);
+    setIsFlipping(true);
+  };
+
+  const logoSrc = `${import.meta.env.BASE_URL}assets/midas-touch-logo.webp`;
+
   return (
     <motion.div
       initial={{ opacity: 0, scale: 0.92, y: 14 }}
@@ -15,6 +27,7 @@ function ConclaveCrestShowcase() {
         viewBox="0 0 460 460"
         aria-hidden="true"
         className="pointer-events-none absolute -inset-6 h-[calc(100%+48px)] w-[calc(100%+48px)]"
+        style={{ willChange: 'opacity' }}
         animate={{ opacity: [0.45, 0.88, 0.45] }}
         transition={{ duration: 4.5, repeat: Infinity, ease: 'easeInOut' }}
       >
@@ -35,8 +48,10 @@ function ConclaveCrestShowcase() {
         aria-hidden="true"
         animate={{ scale: [1, 1.05, 1], opacity: [0.78, 1, 0.78] }}
         transition={{ duration: 5.2, repeat: Infinity, ease: 'easeInOut' }}
-        className="pointer-events-none absolute inset-[-10%] rounded-full"
+        className="pointer-events-none absolute inset-[-10%] rounded-full will-change-transform"
         style={{
+          willChange: 'transform, opacity',
+          backfaceVisibility: 'hidden',
           background:
             'radial-gradient(circle, rgba(244,210,118,0.42) 0%, rgba(201,162,74,0.22) 38%, rgba(14,22,48,0) 70%)',
         }}
@@ -48,7 +63,8 @@ function ConclaveCrestShowcase() {
         aria-hidden="true"
         animate={{ rotate: 360 }}
         transition={{ duration: 110, repeat: Infinity, ease: 'linear' }}
-        className="pointer-events-none absolute inset-0 h-full w-full opacity-55"
+        className="pointer-events-none absolute inset-0 h-full w-full opacity-55 will-change-transform"
+        style={{ backfaceVisibility: 'hidden' }}
       >
         <circle
           cx="230"
@@ -76,18 +92,48 @@ function ConclaveCrestShowcase() {
         </g>
       </motion.svg>
 
-      {/* Official Midas Touch Circular Crest */}
-      <motion.img
-        whileHover={{ scale: 1.03, rotate: -1 }}
-        transition={{ type: 'spring', stiffness: 260, damping: 20 }}
-        src={`${import.meta.env.BASE_URL}assets/midas-touch-logo.webp`}
-        alt="Midas Touch official crest — PG Department of English, Kongunadu Arts and Science College, Coimbatore"
-        width={640}
-        height={640}
-        decoding="async"
-        fetchPriority="high"
-        className="relative z-10 h-[86%] w-[86%] rounded-full object-contain drop-shadow-[0_18px_36px_rgba(4,7,18,0.72)]"
-      />
+      {/* Interactive 3D Coin Medallion (mobile only < 768px; same official crest on both sides) */}
+      <button
+        type="button"
+        onClick={triggerCoinFlip}
+        aria-label="Flip Midas Touch medallion crest"
+        className="no-depth mt-coin-scene relative z-10 h-[86%] w-[86%] rounded-full border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-[#E8C56E] cursor-pointer md:cursor-default md:pointer-events-none"
+        style={{ WebkitTapHighlightColor: 'transparent', touchAction: 'manipulation' }}
+      >
+        <div
+          key={flipCount}
+          onAnimationEnd={() => setIsFlipping(false)}
+          className={`mt-coin-body ${isFlipping ? 'is-flipping' : ''}`}
+        >
+          <span aria-hidden="true" className="mt-coin-edge mt-coin-edge-1" />
+          <span aria-hidden="true" className="mt-coin-edge mt-coin-edge-2" />
+          <span aria-hidden="true" className="mt-coin-edge mt-coin-edge-3" />
+
+          {/* Front Side */}
+          <img
+            src={logoSrc}
+            alt="Midas Touch official crest — PG Department of English, Kongunadu Arts and Science College, Coimbatore"
+            width={640}
+            height={640}
+            decoding="async"
+            fetchPriority="high"
+            draggable={false}
+            className="mt-coin-face mt-coin-front h-full w-full rounded-full object-contain drop-shadow-[0_18px_36px_rgba(4,7,18,0.72)]"
+          />
+
+          {/* Back Side (same official crest) */}
+          <img
+            src={logoSrc}
+            alt=""
+            aria-hidden="true"
+            width={640}
+            height={640}
+            decoding="async"
+            draggable={false}
+            className="mt-coin-face mt-coin-back h-full w-full rounded-full object-contain drop-shadow-[0_18px_36px_rgba(4,7,18,0.72)]"
+          />
+        </div>
+      </button>
     </motion.div>
   );
 }
@@ -128,17 +174,9 @@ export default function Hero({ onRegisterClick }) {
               initial={{ opacity: 0, y: 18 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, delay: 0.16 }}
-              className="inline lg:block"
-            >
-              Touch{' '}
-            </motion.span>
-            <motion.span
-              initial={{ opacity: 0, y: 18 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, delay: 0.24 }}
               className="inline text-[#E4C26B] lg:block"
             >
-              '27
+              Touch
             </motion.span>
           </h1>
 

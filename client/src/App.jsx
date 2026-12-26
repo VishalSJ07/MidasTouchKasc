@@ -31,13 +31,13 @@ import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 const VALID_PAGES = new Set(['home', 'events', 'about', 'gallery', 'contact', 'register', 'admin']);
 
 const PAGE_TITLES = {
-  home: "Midas Touch '27 — National Inter-Collegiate Conclave | Kongunadu Arts and Science College",
-  events: "Events — Midas Touch '27",
-  about: "About & Schedule — Midas Touch '27",
-  gallery: "Gallery — Midas Touch '27",
-  contact: "Contact — Midas Touch '27",
-  register: "Register — Midas Touch '27",
-  admin: "Admin — Midas Touch '27",
+  home: "Midas Touch — National Inter-Collegiate Conclave | Kongunadu Arts and Science College",
+  events: "Events — Midas Touch",
+  about: "About & Schedule — Midas Touch",
+  gallery: "Gallery — Midas Touch",
+  contact: "Contact — Midas Touch",
+  register: "Register — Midas Touch",
+  admin: "Admin — Midas Touch",
 };
 
 function parseRoute() {
@@ -147,12 +147,14 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileMenuLocked, setMobileMenuLocked] = useState(false);
   const [savedScrollY, setSavedScrollY] = useState(0);
-  const [drawerDragSlot, setDrawerDragSlot] = useState(null);
+  const [drawerDragHighlightIndex, setDrawerDragHighlightIndex] = useState(null);
   const [previewPage, setPreviewPage] = useState(null);
   const savedScrollRef = useRef(0);
   const dockScrollSavedRef = useRef(null);
   const closeTimerRef = useRef(null);
   const drawerTrackRef = useRef(null);
+  const drawerCapsuleRef = useRef(null);
+  const drawerRafRef = useRef(null);
   const drawerDragRef = useRef({
     active: false,
     pointerId: null,
@@ -180,6 +182,10 @@ export default function App() {
   }, []);
 
   const closeMobileMenu = useCallback((resetScroll = false) => {
+    if (drawerRafRef.current !== null) {
+      window.cancelAnimationFrame(drawerRafRef.current);
+      drawerRafRef.current = null;
+    }
     drawerDragRef.current = {
       active: false,
       pointerId: null,
@@ -188,7 +194,7 @@ export default function App() {
       lastSlot: 0,
       lastIndex: -1,
     };
-    setDrawerDragSlot(null);
+    setDrawerDragHighlightIndex(null);
     setPreviewPage(null);
     if (resetScroll) {
       savedScrollRef.current = 0;
@@ -236,6 +242,7 @@ export default function App() {
   useEffect(() => {
     return () => {
       if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+      if (drawerRafRef.current !== null) window.cancelAnimationFrame(drawerRafRef.current);
     };
   }, []);
 
@@ -470,6 +477,15 @@ export default function App() {
     };
   };
 
+  const applyDrawerCapsuleTransform = (slot, dragging) => {
+    const el = drawerCapsuleRef.current;
+    if (!el) return;
+    el.style.transition = dragging
+      ? 'none'
+      : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)';
+    el.style.transform = `translate3d(0, ${slot * 100}%, 0) scale(${dragging ? 1.025 : 1})`;
+  };
+
   const handleDrawerPointerMove = (e) => {
     const drag = drawerDragRef.current;
     if (!drag.active || drag.pointerId !== e.pointerId) return;
@@ -484,14 +500,26 @@ export default function App() {
       } catch {
         // Ignore capture errors
       }
+      setDrawerDragHighlightIndex(drag.lastIndex);
     }
 
     const nextSlot = drawerSlotFromClientY(e.clientY);
     const nextIdx = Math.max(0, Math.min(MOBILE_DRAWER_LAST_INDEX, Math.round(nextSlot)));
     drag.lastSlot = nextSlot;
-    setDrawerDragSlot(nextSlot);
+
+    // Coalesce capsule transform writes onto native display vsync (60/90/120/144Hz)
+    if (drawerRafRef.current === null) {
+      drawerRafRef.current = window.requestAnimationFrame(() => {
+        drawerRafRef.current = null;
+        if (drawerDragRef.current.active && drawerDragRef.current.moved) {
+          applyDrawerCapsuleTransform(drawerDragRef.current.lastSlot, true);
+        }
+      });
+    }
+
     if (nextIdx !== drag.lastIndex || previewPage !== MOBILE_DRAWER_ITEMS[nextIdx].id) {
       drag.lastIndex = nextIdx;
+      setDrawerDragHighlightIndex(nextIdx);
       setPreviewPage(MOBILE_DRAWER_ITEMS[nextIdx].id);
     }
   };
@@ -499,6 +527,11 @@ export default function App() {
   const finishDrawerDrag = (e, shouldCommit) => {
     const drag = drawerDragRef.current;
     if (!drag.active || drag.pointerId !== e.pointerId) return;
+
+    if (drawerRafRef.current !== null) {
+      window.cancelAnimationFrame(drawerRafRef.current);
+      drawerRafRef.current = null;
+    }
 
     const wasMoved = drag.moved;
     const targetIdx = Math.max(0, Math.min(MOBILE_DRAWER_LAST_INDEX, Math.round(drag.lastSlot)));
@@ -525,25 +558,23 @@ export default function App() {
 
     if (wasMoved && shouldCommit) {
       const targetItem = MOBILE_DRAWER_ITEMS[targetIdx];
-      setDrawerDragSlot(null);
+      applyDrawerCapsuleTransform(targetIdx, false);
+      setDrawerDragHighlightIndex(null);
       setPreviewPage(null);
       if (targetItem) {
         handleMobileNavSelect(targetItem.id);
       }
     } else {
-      setDrawerDragSlot(null);
+      applyDrawerCapsuleTransform(Math.max(0, drawerActiveIndex), false);
+      setDrawerDragHighlightIndex(null);
       setPreviewPage(null);
     }
   };
 
   const drawerActiveIndex = MOBILE_DRAWER_ITEMS.findIndex((item) => item.id === currentView);
-  const isDrawerDragging = drawerDragSlot !== null;
-  const drawerVisualSlot = isDrawerDragging ? drawerDragSlot : drawerActiveIndex;
-  const drawerHighlightedIndex =
-    drawerVisualSlot >= 0
-      ? Math.max(0, Math.min(MOBILE_DRAWER_LAST_INDEX, Math.round(drawerVisualSlot)))
-      : -1;
-  const showDrawerCapsule = drawerVisualSlot >= 0;
+  const isDrawerDragging = drawerDragHighlightIndex !== null;
+  const drawerHighlightedIndex = isDrawerDragging ? drawerDragHighlightIndex : drawerActiveIndex;
+  const showDrawerCapsule = isDrawerDragging || drawerActiveIndex >= 0;
 
   return (
     <MotionConfig reducedMotion="user">
@@ -569,7 +600,7 @@ export default function App() {
               </div>
               <div className="min-w-0 leading-tight">
                 <p className="font-royal-serif truncate text-[16.5px] font-bold text-[#F5EEDB]">
-                  Midas Touch <span className="text-[#E8C56E]">&apos;27</span>
+                  Midas Touch
                 </p>
                 <p className="truncate text-[11px] text-[#E8C56E]/80">KASC Coimbatore</p>
               </div>
@@ -616,13 +647,17 @@ export default function App() {
               className="pointer-events-none absolute inset-x-2 z-0 h-px bg-[#E8C56E]/25"
             />
 
-            {/* Single sliding active enamel capsule */}
+            {/* Single sliding active enamel capsule (direct rAF GPU transform while dragging) */}
             {showDrawerCapsule && (
               <div
+                ref={drawerCapsuleRef}
                 aria-hidden="true"
                 style={{
                   height: `calc(100% / ${MOBILE_DRAWER_ITEMS.length})`,
-                  transform: `translate3d(0, ${drawerVisualSlot * 100}%, 0) scale(${isDrawerDragging ? 1.025 : 1})`,
+                  backfaceVisibility: 'hidden',
+                  transform: isDrawerDragging
+                    ? `translate3d(0, ${drawerDragHighlightIndex * 100}%, 0) scale(1.025)`
+                    : `translate3d(0, ${Math.max(0, drawerActiveIndex) * 100}%, 0) scale(1)`,
                   transition: isDrawerDragging
                     ? 'none'
                     : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
@@ -727,7 +762,10 @@ export default function App() {
           onToggleMobileMenu={toggleMobileMenu}
         />
 
-        <main className="flex-1 flex flex-col">
+        <main
+          key={previewPage ? 'previewing' : currentView}
+          className={`flex-1 flex flex-col ${previewPage ? '' : 'mt-page-enter'}`}
+        >
           {/* HOME PAGE */}
           {displayedView === 'home' && (
             <>
@@ -762,7 +800,7 @@ export default function App() {
                             </p>
                           </div>
                           <span className="mt-4 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#7A1620]">
-                            <span>Open page</span>
+                            <span>Go to</span>
                             <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" aria-hidden="true" />
                           </span>
                         </div>
@@ -776,7 +814,7 @@ export default function App() {
                         Ready to claim your delegate pass?
                       </h3>
                       <p className="mt-1 text-[15px] text-[#EDE6D4]">
-                        Register online in minutes and receive your official Midas Touch '27 pass.
+                        Register online in minutes and receive your official Midas Touch pass.
                       </p>
                     </div>
                     <button
@@ -953,7 +991,7 @@ export default function App() {
                   className="text-center"
                 >
                   <h1 className="font-blackletter text-[38px] leading-tight text-[#F4E3B4] sm:text-[50px]">
-                    About Midas Touch '27
+                    About Midas Touch
                   </h1>
                   <GoldDiamondDivider light />
                 </motion.div>
@@ -1312,7 +1350,11 @@ export default function App() {
       </div>
 
       {/* Desktop-Only macOS-Style Floating Dock (>= 768px) */}
-      <DesktopDock activePage={currentView} onRegisterClick={goToRegister} />
+      <DesktopDock
+        activePage={currentView}
+        onRegisterClick={goToRegister}
+        onPreviewChange={handleDockPreviewChange}
+      />
 
       {/* Modals (outside scaled shell so overlays stay centered) */}
       <AnimatePresence>

@@ -171,10 +171,108 @@ h1, h2, h3 {
   clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 89%, 0 100%);
 }
 
+/* Crisp GPU-composited page transition (skipped during touch-slide scrubbing) */
+@keyframes mt-page-enter {
+  from {
+    opacity: 0.01;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.mt-page-enter {
+  animation: mt-page-enter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  backface-visibility: hidden;
+}
+
+/* ---- 3D Gold Coin Flip for Hero Crest (mobile only < 768px; same crest on both sides) ---- */
+.mt-coin-scene {
+  perspective: 1100px;
+}
+
+.mt-coin-body {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+}
+
+.mt-coin-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.mt-coin-front {
+  transform: translateZ(0px);
+}
+
+.mt-coin-back,
+.mt-coin-edge {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .mt-coin-body {
+    will-change: transform;
+    transform: translate3d(0, 0, 0) rotateY(0deg);
+    transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .mt-coin-front {
+    transform: translateZ(4px);
+  }
+
+  .mt-coin-back {
+    display: block;
+    transform: rotateY(180deg) translateZ(4px);
+  }
+
+  .mt-coin-edge {
+    display: block;
+    position: absolute;
+    inset: 1.2%;
+    border-radius: 9999px;
+    background: linear-gradient(135deg, #f7e3a2 0%, #c9a24a 35%, #7c5617 70%, #e7c66c 100%);
+    pointer-events: none;
+  }
+
+  .mt-coin-edge-1 { transform: translateZ(-2px); }
+  .mt-coin-edge-2 { transform: translateZ(0px); }
+  .mt-coin-edge-3 { transform: translateZ(2px); }
+
+  @keyframes mt-coin-flip {
+    0% {
+      transform: translate3d(0, 0, 0) scale(1) rotateY(0deg) rotateX(0deg);
+    }
+    22% {
+      transform: translate3d(0, -18px, 24px) scale(1.06) rotateY(165deg) rotateX(4deg);
+    }
+    50% {
+      transform: translate3d(0, -26px, 38px) scale(1.08) rotateY(390deg) rotateX(-3deg);
+    }
+    78% {
+      transform: translate3d(0, -8px, 12px) scale(1.02) rotateY(615deg) rotateX(2deg);
+    }
+    100% {
+      transform: translate3d(0, 0, 0) scale(1) rotateY(720deg) rotateX(0deg);
+    }
+  }
+
+  .mt-coin-body.is-flipping {
+    animation: mt-coin-flip 900ms cubic-bezier(0.22, 0.72, 0.28, 1) both;
+  }
+}
+
 .ui-transition {
-  transition-property: color, background-color, border-color, opacity, transform, box-shadow;
+  transition-property: color, background-color, border-color, opacity, transform;
   transition-duration: 180ms;
-  transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* ---- Tactile 3D depth effect for buttons & button-styled CTAs ---- */
@@ -188,11 +286,12 @@ button:not(:disabled):not(.mt-app-shell-dismiss):not([role="tab"]):not(.no-depth
   transition-property: color, background-color, border-color, opacity, transform, box-shadow;
   transition-duration: 150ms;
   transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  backface-visibility: hidden;
 }
 
 button:not(:disabled):not(.mt-app-shell-dismiss):not([role="tab"]):not(.no-depth):hover,
 .btn-depth:hover {
-  transform: translateY(-1.5px);
+  transform: translate3d(0, -1.5px, 0);
   box-shadow:
     0 4.5px 0 0 rgba(28, 14, 8, 0.34),
     0 10px 20px -4px rgba(28, 14, 8, 0.28),
@@ -202,7 +301,7 @@ button:not(:disabled):not(.mt-app-shell-dismiss):not([role="tab"]):not(.no-depth
 
 button:not(:disabled):not(.mt-app-shell-dismiss):not([role="tab"]):not(.no-depth):active,
 .btn-depth:active {
-  transform: translateY(2px);
+  transform: translate3d(0, 2px, 0);
   box-shadow:
     0 1px 0 0 rgba(28, 14, 8, 0.3),
     0 2px 4px -1px rgba(28, 14, 8, 0.2),
@@ -232,7 +331,8 @@ button:disabled {
       linear-gradient(155deg, #6E1720 0%, #4E0E15 48%, #2E080E 100%);
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: opacity;
+    transition: opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .mt-mobile-drawer-backdrop.is-open {
@@ -242,13 +342,15 @@ button:disabled {
 
   .mt-mobile-drawer-inner {
     width: min(calc(60vw - 24px), 235px);
-    transform: translateX(-18px);
+    transform: translate3d(-18px, 0, 0);
     opacity: 0;
-    transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease;
+    backface-visibility: hidden;
+    will-change: transform, opacity;
+    transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
   }
 
   .mt-mobile-drawer-backdrop.is-open .mt-mobile-drawer-inner {
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
     opacity: 1;
   }
 
@@ -259,17 +361,19 @@ button:disabled {
     z-index: 45;
     pointer-events: none;
     transform-origin: left center;
-    transform: translateX(102%) scale(0.88);
+    transform: translate3d(102%, 0, 0) scale(0.88);
     border-radius: 28px;
     background: #3A0A10;
     border: 1px solid #8A5E35;
     box-shadow: -12px 18px 40px rgba(8, 4, 6, 0.35);
     opacity: 0;
-    transition: transform 0.44s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.36s ease;
+    backface-visibility: hidden;
+    will-change: transform, opacity;
+    transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.32s ease;
   }
 
   .mt-mobile-ghost-card.is-open {
-    transform: translateX(63%) translateY(2%) scale(0.7);
+    transform: translate3d(63%, 2%, 0) scale(0.7);
     opacity: 1;
   }
 
@@ -277,10 +381,10 @@ button:disabled {
     position: relative;
     z-index: 50;
     transform-origin: left center;
+    backface-visibility: hidden;
     transition:
-      transform 0.42s cubic-bezier(0.22, 1, 0.36, 1),
-      border-radius 0.36s cubic-bezier(0.22, 1, 0.36, 1),
-      box-shadow 0.36s ease;
+      transform 0.4s cubic-bezier(0.22, 1, 0.36, 1),
+      border-radius 0.34s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .mt-app-shell.is-locked {
@@ -289,10 +393,11 @@ button:disabled {
     width: 100%;
     height: 100dvh;
     overflow: hidden;
+    will-change: transform;
   }
 
   .mt-app-shell.is-open {
-    transform: translateX(68%) translateY(2%) scale(0.75);
+    transform: translate3d(68%, 2%, 0) scale(0.75);
     border-radius: 28px;
     overflow: hidden;
     box-shadow: -20px 26px 60px rgba(8, 4, 6, 0.56), 0 0 0 1.5px rgba(232, 197, 110, 0.35);
@@ -399,9 +504,9 @@ button:disabled {
 .mt-anim-fade-in { animation: mt-fade-in 0.2s ease both; }
 .mt-anim-scale-in { animation: mt-scale-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .mt-anim-crest-in { animation: mt-crest-in 0.7s 0.16s cubic-bezier(0.22, 1, 0.36, 1) both; }
-.mt-anim-starlight { animation: mt-starlight 4.5s ease-in-out infinite; }
-.mt-anim-halo { animation: mt-halo-pulse 5.2s ease-in-out infinite; }
-.mt-anim-spin-slow { animation: mt-filigree-spin 110s linear infinite; }
+.mt-anim-starlight { animation: mt-starlight 4.5s ease-in-out infinite; will-change: opacity; }
+.mt-anim-halo { animation: mt-halo-pulse 5.2s ease-in-out infinite; will-change: transform, opacity; backface-visibility: hidden; }
+.mt-anim-spin-slow { animation: mt-filigree-spin 110s linear infinite; will-change: transform; backface-visibility: hidden; }
 .mt-anim-shake { animation: mt-shake 0.42s ease both; }
 .mt-anim-toast { animation: mt-toast-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both; }
 .mt-anim-bar { transform-origin: left center; animation: mt-bar-grow 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; }
@@ -424,23 +529,25 @@ button:disabled {
 }
 
 .mt-card-hover {
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 200ms ease, border-color 200ms ease;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease;
+  backface-visibility: hidden;
 }
 
 .mt-card-hover:hover {
-  transform: translateY(-4px);
+  transform: translate3d(0, -4px, 0);
 }
 
 .mt-btn-hover {
-  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 180ms ease, border-color 180ms ease, color 180ms ease, box-shadow 180ms ease;
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+  backface-visibility: hidden;
 }
 
 .mt-btn-hover:hover:not(:disabled) {
-  transform: translateY(-1px) scale(1.02);
+  transform: translate3d(0, -1px, 0) scale(1.02);
 }
 
 .mt-btn-hover:active:not(:disabled) {
-  transform: scale(0.97);
+  transform: translate3d(0, 0, 0) scale(0.97);
 }
 
 @media (prefers-reduced-motion: reduce) {

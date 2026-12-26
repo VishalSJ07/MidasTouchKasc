@@ -1,7 +1,10 @@
 use crate::icons::{
     IconCalendar, IconCamera, IconHome, IconPhone, IconTrophy, IconUserCheck,
 };
+use leptos::html;
 use leptos::prelude::*;
+use std::time::Duration;
+use web_sys::{MouseEvent, PointerEvent};
 
 const DOCK_ITEMS: &[(&str, &str, &str)] = &[
     ("home", "#home", "Home"),
@@ -9,14 +12,16 @@ const DOCK_ITEMS: &[(&str, &str, &str)] = &[
     ("about", "#about", "About"),
     ("gallery", "#gallery", "Gallery"),
     ("contact", "#contact", "Contact"),
+    ("register", "#register", "Register"),
 ];
 
-const ACTIVE_STYLE: &str = "background: linear-gradient(165deg, #8F1F29 0%, #581017 100%); box-shadow: 0 4px 10px rgba(88,16,23,0.34), inset 0 1px 0 rgba(255,242,208,0.35);";
-const REGISTER_IDLE_STYLE: &str = "background: linear-gradient(165deg, #F6E2A6 0%, #DFBE67 100%); box-shadow: inset 0 1px 0 rgba(255,250,234,0.75), 0 1px 2px rgba(74,48,18,0.18);";
+const LAST_INDEX: f64 = 5.0;
 
-fn render_dock_icon(id: &'static str, active: bool) -> impl IntoView {
-    let cls = if active {
+fn render_dock_icon(id: &'static str, highlighted: bool) -> impl IntoView {
+    let cls = if highlighted {
         "h-[17px] w-[17px] shrink-0 [stroke-width:2.15]"
+    } else if id == "register" {
+        "h-[17px] w-[17px] shrink-0 [stroke-width:2]"
     } else {
         "h-[17px] w-[17px] shrink-0 [stroke-width:1.8]"
     };
@@ -25,21 +30,189 @@ fn render_dock_icon(id: &'static str, active: bool) -> impl IntoView {
         "events" => view! { <IconTrophy class=cls /> }.into_any(),
         "about" => view! { <IconCalendar class=cls /> }.into_any(),
         "gallery" => view! { <IconCamera class=cls /> }.into_any(),
-        _ => view! { <IconPhone class=cls /> }.into_any(),
+        "contact" => view! { <IconPhone class=cls /> }.into_any(),
+        _ => view! { <IconUserCheck class=cls /> }.into_any(),
     }
+}
+
+fn slot_from_client_x(track_ref: NodeRef<html::Div>, client_x: i32) -> f64 {
+    let Some(el) = track_ref.get_untracked() else {
+        return 0.0;
+    };
+    let rect = el.get_bounding_client_rect();
+    if rect.width() <= 0.0 {
+        return 0.0;
+    }
+    let slot_width = rect.width() / (DOCK_ITEMS.len() as f64);
+    let raw = (client_x as f64 - rect.left()) / slot_width - 0.5;
+    raw.clamp(0.0, LAST_INDEX)
+}
+
+fn apply_capsule_transform(capsule_ref: NodeRef<html::Span>, slot: f64, dragging: bool) {
+    let Some(el) = capsule_ref.get_untracked() else {
+        return;
+    };
+    let style = web_sys::HtmlElement::style(&el);
+    let transition = if dragging {
+        "none"
+    } else {
+        "transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease"
+    };
+    let scale = if dragging { "1.05" } else { "1" };
+    let _ = style.set_property("transition", transition);
+    let _ = style.set_property(
+        "transform",
+        &format!("translate3d({}%, 0, 0) scale({scale})", slot * 100.0),
+    );
 }
 
 #[component]
 pub fn DesktopDock(
     active_page: Signal<String>,
     on_register_click: Callback<()>,
+    #[prop(optional)] on_preview_change: Option<Callback<(Option<&'static str>, bool)>>,
 ) -> impl IntoView {
+    let track_ref: NodeRef<html::Div> = NodeRef::new();
+    let capsule_ref: NodeRef<html::Span> = NodeRef::new();
+    let drag_highlight = RwSignal::new(Option::<usize>::None);
+    let drag_active = StoredValue::new(false);
+    let drag_pointer_id = StoredValue::new(0i32);
+    let drag_start_x = StoredValue::new(0i32);
+    let drag_moved = StoredValue::new(false);
+    let drag_last_slot = StoredValue::new(0.0f64);
+    let drag_last_idx = StoredValue::new(-1i32);
+    let raf_pending = StoredValue::new(false);
+    let suppress_click = StoredValue::new(false);
+
+    let active_index = move || {
+        let current = active_page.get();
+        DOCK_ITEMS.iter().position(|(id, _, _)| *id == current)
+    };
+
+    let highlighted_index = move || drag_highlight.get().or_else(active_index);
+
+    let navigate_to_index = move |idx: usize| {
+        let Some((id, href, _)) = DOCK_ITEMS.get(idx).copied() else {
+            return;
+        };
+        if active_page.get_untracked() == id {
+            return;
+        }
+        if id == "register" {
+            on_register_click.run(());
+            return;
+        }
+        if let Some(win) = web_sys::window() {
+            let loc = win.location();
+            if loc.hash().unwrap_or_default() != href {
+                let _ = loc.set_hash(href);
+            }
+        }
+    };
+
+    let on_pointer_down = move |ev: PointerEvent| {
+        if ev.pointer_type() == "mouse" && ev.button() != 0 {
+            return;
+        }
+        suppress_click.set_value(false);
+        let init = slot_from_client_x(track_ref, ev.client_x());
+        drag_active.set_value(true);
+        drag_pointer_id.set_value(ev.pointer_id());
+        drag_start_x.set_value(ev.client_x());
+        drag_moved.set_value(false);
+        drag_last_slot.set_value(init);
+        drag_last_idx.set_value(init.round() as i32);
+    };
+
+    let on_pointer_move = move |ev: PointerEvent| {
+        if !drag_active.get_value() || drag_pointer_id.get_value() != ev.pointer_id() {
+            return;
+        }
+        let dx = (ev.client_x() - drag_start_x.get_value()).abs();
+        if !drag_moved.get_value() {
+            if dx < 6 {
+                return;
+            }
+            drag_moved.set_value(true);
+            suppress_click.set_value(true);
+            if let Some(el) = track_ref.get_untracked() {
+                let _ = el.set_pointer_capture(ev.pointer_id());
+            }
+            let init_idx = drag_last_idx.get_value().clamp(0, 5) as usize;
+            drag_highlight.set(Some(init_idx));
+        }
+        let next = slot_from_client_x(track_ref, ev.client_x());
+        let next_idx = next.round().clamp(0.0, LAST_INDEX) as usize;
+        drag_last_slot.set_value(next);
+
+        if !raf_pending.get_value() {
+            raf_pending.set_value(true);
+            request_animation_frame(move || {
+                raf_pending.set_value(false);
+                if drag_active.get_value() && drag_moved.get_value() {
+                    apply_capsule_transform(capsule_ref, drag_last_slot.get_value(), true);
+                }
+            });
+        }
+
+        if drag_last_idx.get_value() != next_idx as i32 {
+            drag_last_idx.set_value(next_idx as i32);
+            drag_highlight.set(Some(next_idx));
+            if let Some(cb) = on_preview_change {
+                if let Some((id, _, _)) = DOCK_ITEMS.get(next_idx).copied() {
+                    cb.run((Some(id), false));
+                }
+            }
+        }
+    };
+
+    let finish_drag = move |ev: PointerEvent, commit: bool| {
+        if !drag_active.get_value() || drag_pointer_id.get_value() != ev.pointer_id() {
+            return;
+        }
+        let was_moved = drag_moved.get_value();
+        let target_idx = drag_last_slot.get_value().round().clamp(0.0, LAST_INDEX) as usize;
+        if was_moved {
+            if let Some(el) = track_ref.get_untracked() {
+                let _ = el.release_pointer_capture(ev.pointer_id());
+            }
+            set_timeout(
+                move || suppress_click.set_value(false),
+                Duration::from_millis(0),
+            );
+        }
+        drag_active.set_value(false);
+        drag_moved.set_value(false);
+        drag_last_idx.set_value(-1);
+        if was_moved {
+            let target_id = DOCK_ITEMS.get(target_idx).map(|(id, _, _)| *id);
+            let will_navigate = commit
+                && target_id.is_some_and(|id| active_page.get_untracked() != id);
+            let rest_idx = if will_navigate {
+                target_idx
+            } else {
+                let cur = active_page.get_untracked();
+                DOCK_ITEMS.iter().position(|(id, _, _)| *id == cur).unwrap_or(0)
+            };
+            apply_capsule_transform(capsule_ref, rest_idx as f64, false);
+            drag_highlight.set(None);
+            if let Some(cb) = on_preview_change {
+                cb.run((None, !will_navigate));
+            }
+            if will_navigate {
+                navigate_to_index(target_idx);
+            }
+        } else {
+            drag_highlight.set(None);
+        }
+    };
+
     view! {
         <div class="pointer-events-none fixed inset-x-0 bottom-5 z-40 hidden justify-center px-4 md:flex print:hidden">
             <nav
                 aria-label="Desktop dock navigation"
-                style="background: linear-gradient(180deg, #FFFDF7 0%, #F6EDE0 100%); box-shadow: 0 12px 32px rgba(8,4,6,0.34), 0 2px 0 #A27E35, inset 0 1px 0 #FFFFFF, inset 0 0 0 3px #FAF2E4, inset 0 0 0 4px rgba(201,162,74,0.28);"
-                class="pointer-events-auto relative flex h-[60px] items-center gap-1.5 rounded-full border-[1.5px] border-[#C9A24A] px-4"
+                style="background: linear-gradient(180deg, #FFFDF7 0%, #F6EDE0 100%); box-shadow: 0 12px 32px rgba(8,4,6,0.34), 0 2px 0 #A27E35, inset 0 1px 0 #FFFFFF, inset 0 0 0 3px #FAF2E4, inset 0 0 0 4px rgba(201,162,74,0.28); -webkit-touch-callout: none; backface-visibility: hidden;"
+                class="pointer-events-auto relative flex h-[60px] w-full max-w-[680px] select-none items-center rounded-full border-[1.5px] border-[#C9A24A] px-4.5"
             >
                 <span
                     aria-hidden="true"
@@ -50,59 +223,106 @@ pub fn DesktopDock(
                     class="pointer-events-none absolute right-2 top-1/2 h-1.5 w-1.5 -translate-y-1/2 rotate-45 bg-[#C9A24A]"
                 />
 
-                {DOCK_ITEMS
-                    .iter()
-                    .copied()
-                    .map(|(id, href, label)| {
-                        view! {
-                            <a
-                                href=href
-                                aria-current=move || (active_page.get() == id).then_some("page")
-                                style=move || {
-                                    if active_page.get() == id { ACTIVE_STYLE } else { "" }
-                                }
-                                class=move || {
-                                    if active_page.get() == id {
-                                        "ui-transition relative inline-flex h-[42px] items-center gap-2 rounded-full border border-[#C9A24A] px-4 text-[13.5px] font-semibold text-[#FAF1DC] outline-none focus-visible:ring-2 focus-visible:ring-[#C9A24A]"
-                                    } else {
-                                        "ui-transition relative inline-flex h-[42px] items-center gap-2 rounded-full border border-transparent px-4 text-[13.5px] font-medium text-[#463022] outline-none hover:-translate-y-0.5 hover:bg-[#EFE4CF] hover:text-[#7A1620] focus-visible:ring-2 focus-visible:ring-[#C9A24A]"
-                                    }
-                                }
-                            >
-                                {move || render_dock_icon(id, active_page.get() == id)}
-                                <span class="whitespace-nowrap">{label}</span>
-                            </a>
-                        }
-                    })
-                    .collect_view()}
-
-                <span aria-hidden="true" class="mx-1 h-6 w-px bg-[#C9A24A]/45" />
-
-                <button
-                    type="button"
-                    on:click=move |_| on_register_click.run(())
-                    aria-current=move || (active_page.get() == "register").then_some("page")
-                    style=move || {
-                        if active_page.get() == "register" { ACTIVE_STYLE } else { REGISTER_IDLE_STYLE }
-                    }
-                    class=move || {
-                        if active_page.get() == "register" {
-                            "no-depth ui-transition relative inline-flex h-[42px] items-center gap-2 rounded-full border border-[#C9A24A] px-4.5 text-[13.5px] font-semibold text-[#FAF1DC] outline-none focus-visible:ring-2 focus-visible:ring-[#C9A24A] cursor-pointer"
-                        } else {
-                            "no-depth ui-transition relative inline-flex h-[42px] items-center gap-2 rounded-full border border-[#C9A24A] px-4.5 text-[13.5px] font-semibold text-[#3B210B] outline-none hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-[#C9A24A] cursor-pointer"
-                        }
-                    }
+                <div
+                    node_ref=track_ref
+                    on:pointerdown=on_pointer_down
+                    on:pointermove=on_pointer_move
+                    on:pointerup=move |ev| finish_drag(ev, true)
+                    on:pointercancel=move |ev| finish_drag(ev, false)
+                    style="touch-action: none;"
+                    class="relative grid h-[42px] w-full grid-cols-6 items-stretch"
                 >
-                    {move || {
-                        let cls = if active_page.get() == "register" {
-                            "h-[17px] w-[17px] shrink-0 [stroke-width:2.15]"
-                        } else {
-                            "h-[17px] w-[17px] shrink-0 [stroke-width:2]"
-                        };
-                        view! { <IconUserCheck class=cls /> }
-                    }}
-                    <span class="whitespace-nowrap">"Register"</span>
-                </button>
+                    <span
+                        aria-hidden="true"
+                        style="left: calc(5 * 100% / 6);"
+                        class="pointer-events-none absolute top-1/2 z-0 h-5 w-px -translate-y-1/2 bg-[#C9A24A]/45"
+                    />
+
+                    <span
+                        aria-hidden="true"
+                        style="width: calc(100% / 6); background: linear-gradient(165deg, #F6E2A6 0%, #DFBE67 100%); box-shadow: inset 0 1px 0 rgba(255,250,234,0.75), 0 1px 2px rgba(74,48,18,0.18);"
+                        class="pointer-events-none absolute inset-y-0 right-0 z-0 rounded-full border border-[#C9A24A]"
+                    />
+
+                    <span
+                        node_ref=capsule_ref
+                        aria-hidden="true"
+                        style=move || {
+                            let cur_idx = active_index();
+                            let visible = drag_highlight.get().is_some() || cur_idx.is_some();
+                            let opacity = if visible { "1" } else { "0" };
+                            let slot = cur_idx.unwrap_or(0) as f64;
+                            format!(
+                                "width: calc(100% / 6); opacity: {opacity}; backface-visibility: hidden; background: linear-gradient(165deg, #8F1F29 0%, #581017 100%); box-shadow: 0 4px 10px rgba(88,16,23,0.34), inset 0 1px 0 rgba(255,242,208,0.35); transform: translate3d({}%, 0, 0) scale(1); transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;",
+                                slot * 100.0
+                            )
+                        }
+                        class="pointer-events-none absolute inset-y-0 left-0 z-10 rounded-full border border-[#C9A24A] will-change-transform"
+                    />
+
+                    {DOCK_ITEMS
+                        .iter()
+                        .copied()
+                        .enumerate()
+                        .map(|(index, (id, href, label))| {
+                            let is_register = id == "register";
+                            let on_link_click = move |ev: MouseEvent| {
+                                if suppress_click.get_value() {
+                                    ev.prevent_default();
+                                    ev.stop_propagation();
+                                    suppress_click.set_value(false);
+                                }
+                            };
+                            let on_reg_click = move |ev: MouseEvent| {
+                                if suppress_click.get_value() {
+                                    ev.prevent_default();
+                                    ev.stop_propagation();
+                                    suppress_click.set_value(false);
+                                    return;
+                                }
+                                on_register_click.run(());
+                            };
+                            let item_class = move || {
+                                let hi = highlighted_index() == Some(index);
+                                let base = "no-depth relative z-20 inline-flex h-full w-full items-center justify-center gap-2 rounded-full text-[13.5px] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[#C9A24A]";
+                                if hi {
+                                    format!("{base} font-semibold text-[#FAF1DC]")
+                                } else if is_register {
+                                    format!("{base} font-semibold text-[#3B210B] cursor-pointer")
+                                } else {
+                                    format!("{base} font-medium text-[#463022] hover:text-[#7A1620]")
+                                }
+                            };
+
+                            if is_register {
+                                view! {
+                                    <button
+                                        type="button"
+                                        on:click=on_reg_click
+                                        aria-current=move || (active_page.get() == id).then_some("page")
+                                        class=item_class
+                                    >
+                                        {move || render_dock_icon(id, highlighted_index() == Some(index))}
+                                        <span class="whitespace-nowrap">{label}</span>
+                                    </button>
+                                }.into_any()
+                            } else {
+                                view! {
+                                    <a
+                                        href=href
+                                        draggable="false"
+                                        on:click=on_link_click
+                                        aria-current=move || (active_page.get() == id).then_some("page")
+                                        class=item_class
+                                    >
+                                        {move || render_dock_icon(id, highlighted_index() == Some(index))}
+                                        <span class="whitespace-nowrap">{label}</span>
+                                    </a>
+                                }.into_any()
+                            }
+                        })
+                        .collect_view()}
+                </div>
             </nav>
         </div>
     }

@@ -57,13 +57,13 @@ fn is_valid_page(s: &str) -> bool {
 
 fn page_title(page: &str) -> &'static str {
     match page {
-        "events" => "Events — Midas Touch '27",
-        "about" => "About & Schedule — Midas Touch '27",
-        "gallery" => "Gallery — Midas Touch '27",
-        "contact" => "Contact — Midas Touch '27",
-        "register" => "Register — Midas Touch '27",
-        "admin" => "Admin — Midas Touch '27",
-        _ => "Midas Touch '27 — National Inter-Collegiate Conclave | Kongunadu Arts and Science College",
+        "events" => "Events — Midas Touch",
+        "about" => "About & Schedule — Midas Touch",
+        "gallery" => "Gallery — Midas Touch",
+        "contact" => "Contact — Midas Touch",
+        "register" => "Register — Midas Touch",
+        "admin" => "Admin — Midas Touch",
+        _ => "Midas Touch — National Inter-Collegiate Conclave | Kongunadu Arts and Science College",
     }
 }
 
@@ -159,8 +159,10 @@ pub fn App() -> impl IntoView {
     let dock_saved_scroll_y = StoredValue::new(Option::<f64>::None);
     let close_gen = RwSignal::new(0u32);
     let preview_page = RwSignal::new(Option::<&'static str>::None);
-    let drawer_drag_slot = RwSignal::new(Option::<f64>::None);
+    let drawer_drag_highlight = RwSignal::new(Option::<usize>::None);
     let drawer_track_ref: NodeRef<html::Nav> = NodeRef::new();
+    let drawer_capsule_ref: NodeRef<html::Div> = NodeRef::new();
+    let drawer_raf_pending = StoredValue::new(false);
     let drawer_drag_active = StoredValue::new(false);
     let drawer_drag_pointer_id = StoredValue::new(0i32);
     let drawer_drag_start_y = StoredValue::new(0i32);
@@ -193,7 +195,7 @@ pub fn App() -> impl IntoView {
         drawer_drag_active.set_value(false);
         drawer_drag_moved.set_value(false);
         drawer_drag_last_idx.set_value(-1);
-        drawer_drag_slot.set(None);
+        drawer_drag_highlight.set(None);
         preview_page.set(None);
         if reset_scroll {
             saved_scroll_y.set(0.0);
@@ -459,11 +461,25 @@ pub fn App() -> impl IntoView {
         MOBILE_DRAWER_ITEMS.iter().position(|(id, _)| *id == cur)
     };
     let drawer_highlighted_index = move || {
-        if let Some(slot) = drawer_drag_slot.get() {
-            Some(slot.round().clamp(0.0, MOBILE_DRAWER_LAST_INDEX) as usize)
+        drawer_drag_highlight.get().or_else(drawer_active_index)
+    };
+
+    let apply_drawer_capsule = move |slot: f64, dragging: bool| {
+        let Some(el) = drawer_capsule_ref.get_untracked() else {
+            return;
+        };
+        let style = web_sys::HtmlElement::style(&el);
+        let transition = if dragging {
+            "none"
         } else {
-            drawer_active_index()
-        }
+            "transform 260ms cubic-bezier(0.22, 1, 0.36, 1)"
+        };
+        let scale = if dragging { "1.025" } else { "1" };
+        let _ = style.set_property("transition", transition);
+        let _ = style.set_property(
+            "transform",
+            &format!("translate3d(0, {}%, 0) scale({scale})", slot * 100.0),
+        );
     };
 
     let on_drawer_pointer_down = move |ev: PointerEvent| {
@@ -497,13 +513,26 @@ pub fn App() -> impl IntoView {
             if let Some(el) = drawer_track_ref.get_untracked() {
                 let _ = el.set_pointer_capture(ev.pointer_id());
             }
+            let init_idx = drawer_drag_last_idx.get_value().clamp(0, 5) as usize;
+            drawer_drag_highlight.set(Some(init_idx));
         }
         let next = drawer_slot_from_client_y(drawer_track_ref, ev.client_y());
         let next_idx = next.round().clamp(0.0, MOBILE_DRAWER_LAST_INDEX) as usize;
         drawer_drag_last_slot.set_value(next);
-        drawer_drag_slot.set(Some(next));
+
+        if !drawer_raf_pending.get_value() {
+            drawer_raf_pending.set_value(true);
+            request_animation_frame(move || {
+                drawer_raf_pending.set_value(false);
+                if drawer_drag_active.get_value() && drawer_drag_moved.get_value() {
+                    apply_drawer_capsule(drawer_drag_last_slot.get_value(), true);
+                }
+            });
+        }
+
         if drawer_drag_last_idx.get_value() != next_idx as i32 {
             drawer_drag_last_idx.set_value(next_idx as i32);
+            drawer_drag_highlight.set(Some(next_idx));
             if let Some((id, _)) = MOBILE_DRAWER_ITEMS.get(next_idx).copied() {
                 preview_page.set(Some(id));
             }
@@ -528,7 +557,14 @@ pub fn App() -> impl IntoView {
         drawer_drag_active.set_value(false);
         drawer_drag_moved.set_value(false);
         drawer_drag_last_idx.set_value(-1);
-        drawer_drag_slot.set(None);
+        let rest_idx = if was_moved && commit {
+            target_idx
+        } else {
+            let cur = current_page.get_untracked();
+            MOBILE_DRAWER_ITEMS.iter().position(|(id, _)| *id == cur).unwrap_or(0)
+        };
+        apply_drawer_capsule(rest_idx as f64, false);
+        drawer_drag_highlight.set(None);
         preview_page.set(None);
         if was_moved && commit {
             if let Some((id, _)) = MOBILE_DRAWER_ITEMS.get(target_idx).copied() {
@@ -577,7 +613,7 @@ pub fn App() -> impl IntoView {
                                     </p>
                                 </div>
                                 <span class="mt-4 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#7A1620]">
-                                    <span>"Open page"</span>
+                                    <span>"Go to"</span>
                                     <IconArrowRight class="h-4 w-4 transition-transform group-hover:translate-x-1" />
                                 </span>
                             </div>
@@ -598,7 +634,7 @@ pub fn App() -> impl IntoView {
                                     </p>
                                 </div>
                                 <span class="mt-4 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#7A1620]">
-                                    <span>"Open page"</span>
+                                    <span>"Go to"</span>
                                     <IconArrowRight class="h-4 w-4 transition-transform group-hover:translate-x-1" />
                                 </span>
                             </div>
@@ -619,7 +655,7 @@ pub fn App() -> impl IntoView {
                                     </p>
                                 </div>
                                 <span class="mt-4 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#7A1620]">
-                                    <span>"Open page"</span>
+                                    <span>"Go to"</span>
                                     <IconArrowRight class="h-4 w-4 transition-transform group-hover:translate-x-1" />
                                 </span>
                             </div>
@@ -640,7 +676,7 @@ pub fn App() -> impl IntoView {
                                     </p>
                                 </div>
                                 <span class="mt-4 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#7A1620]">
-                                    <span>"Open page"</span>
+                                    <span>"Go to"</span>
                                     <IconArrowRight class="h-4 w-4 transition-transform group-hover:translate-x-1" />
                                 </span>
                             </div>
@@ -653,7 +689,7 @@ pub fn App() -> impl IntoView {
                                 "Ready to claim your delegate pass?"
                             </h3>
                             <p class="mt-1 text-[15px] text-[#EDE6D4]">
-                                "Register online in minutes and receive your official Midas Touch '27 pass."
+                                "Register online in minutes and receive your official Midas Touch pass."
                             </p>
                         </div>
                         <button
@@ -819,7 +855,7 @@ pub fn App() -> impl IntoView {
                 <div class="site-container">
                     <div class="text-center">
                         <h1 class="font-blackletter text-[38px] leading-tight text-[#F4E3B4] sm:text-[50px]">
-                            "About Midas Touch '27"
+                            "About Midas Touch"
                         </h1>
                         <GoldDiamondDivider light=true />
                     </div>
@@ -1087,8 +1123,7 @@ pub fn App() -> impl IntoView {
                             </div>
                             <div class="min-w-0 leading-tight">
                                 <p class="font-royal-serif truncate text-[16.5px] font-bold text-[#F5EEDB]">
-                                    "Midas Touch "
-                                    <span class="text-[#E8C56E]">"'27"</span>
+                                    "Midas Touch"
                                 </p>
                                 <p class="truncate text-[11px] text-[#E8C56E]/80">"KASC Coimbatore"</p>
                             </div>
@@ -1132,36 +1167,26 @@ pub fn App() -> impl IntoView {
                             class="pointer-events-none absolute inset-x-2 z-0 h-px bg-[#E8C56E]/25"
                         />
 
-                        {move || {
-                            let slot = drawer_drag_slot
-                                .get()
-                                .or_else(|| drawer_active_index().map(|i| i as f64));
-                            let is_dragging = drawer_drag_slot.get().is_some();
-                            slot.map(|val| {
-                                let pct = val * 100.0;
-                                let scale = if is_dragging { "1.025" } else { "1" };
-                                let transition = if is_dragging {
-                                    "none"
-                                } else {
-                                    "transform 260ms cubic-bezier(0.22, 1, 0.36, 1)"
-                                };
-                                let outer_style = format!(
-                                    "height: calc(100% / 6); transform: translate3d(0, {pct}%, 0) scale({scale}); transition: {transition};"
-                                );
-                                view! {
-                                    <div
-                                        aria-hidden="true"
-                                        style=outer_style
-                                        class="pointer-events-none absolute inset-x-0 top-0 z-10 py-1 will-change-transform"
-                                    >
-                                        <div
-                                            style="background: linear-gradient(165deg, #4A0D14 0%, #2B060B 100%); box-shadow: 0 6px 14px rgba(10, 2, 4, 0.42), inset 0 1px 0 rgba(244, 209, 96, 0.3);"
-                                            class="h-full w-full rounded-[12px] border border-[#C9A24A]/70"
-                                        />
-                                    </div>
-                                }
-                            })
-                        }}
+                        <div
+                            node_ref=drawer_capsule_ref
+                            aria-hidden="true"
+                            style=move || {
+                                let cur_idx = drawer_active_index();
+                                let visible = drawer_drag_highlight.get().is_some() || cur_idx.is_some();
+                                let opacity = if visible { "1" } else { "0" };
+                                let slot = cur_idx.unwrap_or(0) as f64;
+                                format!(
+                                    "height: calc(100% / 6); opacity: {opacity}; backface-visibility: hidden; transform: translate3d(0, {}%, 0) scale(1); transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;",
+                                    slot * 100.0
+                                )
+                            }
+                            class="pointer-events-none absolute inset-x-0 top-0 z-10 py-1 will-change-transform"
+                        >
+                            <div
+                                style="background: linear-gradient(165deg, #4A0D14 0%, #2B060B 100%); box-shadow: 0 6px 14px rgba(10, 2, 4, 0.42), inset 0 1px 0 rgba(244, 209, 96, 0.3);"
+                                class="h-full w-full rounded-[12px] border border-[#C9A24A]/70"
+                            />
+                        </div>
 
                         {MOBILE_DRAWER_ITEMS
                             .iter()
@@ -1283,22 +1308,28 @@ pub fn App() -> impl IntoView {
                 />
 
                 <main class="flex-1 flex flex-col">
-                    {move || match displayed_page_sig.get().as_str() {
-                        "events" => render_events().into_any(),
-                        "about" => render_about().into_any(),
-                        "gallery" => view! { <GallerySection /> }.into_any(),
-                        "register" => view! {
-                            <RegistrationForm
-                                events=events
-                                preselected_event_id=preselected_event_id
-                                on_success=Callback::new(move |result: PassModalData| {
-                                    new_pass_data.set(Some(result));
-                                    load_events();
-                                })
-                            />
-                        }.into_any(),
-                        "contact" => render_contact().into_any(),
-                        _ => render_home().into_any(),
+                    {move || {
+                        let page = displayed_page_sig.get();
+                        let is_preview = preview_page.get().is_some();
+                        let enter_cls = if is_preview { "flex-1 flex flex-col" } else { "mt-page-enter flex-1 flex flex-col" };
+                        let body = match page.as_str() {
+                            "events" => render_events().into_any(),
+                            "about" => render_about().into_any(),
+                            "gallery" => view! { <GallerySection /> }.into_any(),
+                            "register" => view! {
+                                <RegistrationForm
+                                    events=events
+                                    preselected_event_id=preselected_event_id
+                                    on_success=Callback::new(move |result: PassModalData| {
+                                        new_pass_data.set(Some(result));
+                                        load_events();
+                                    })
+                                />
+                            }.into_any(),
+                            "contact" => render_contact().into_any(),
+                            _ => render_home().into_any(),
+                        };
+                        view! { <div class=enter_cls>{body}</div> }
                     }}
                 </main>
 
@@ -1321,7 +1352,11 @@ pub fn App() -> impl IntoView {
             </div>
 
             // Desktop-Only macOS-Style Floating Dock (>= 768px)
-            <DesktopDock active_page=active_page_sig on_register_click=go_to_register />
+            <DesktopDock
+                active_page=active_page_sig
+                on_register_click=go_to_register
+                on_preview_change=on_dock_preview_change
+            />
 
             {move || active_details_event.get().map(|ev| view! {
                 <EventDetailsModal

@@ -24,7 +24,7 @@ const GALLERY_ITEMS: &[GalleryItem] = &[
         id: "gallery-1",
         number: "01",
         title: "Grand Inauguration",
-        caption: "Opening ceremony and lamp lighting welcoming inter-collegiate delegations to Midas Touch '27 inside the Main Auditorium.",
+        caption: "Opening ceremony and lamp lighting welcoming inter-collegiate delegations to Midas Touch inside the Main Auditorium.",
         category: "Ceremony",
         tags: &["Ceremony", "Day 1", "Main Auditorium"],
         icon_kind: "sparkles",
@@ -221,7 +221,7 @@ pub fn GallerySection() -> impl IntoView {
                                             ("85%", "0.75", "0", "0", "#EFE3CA")
                                         };
                                         format!(
-                                            "transform: translateX({tx}) scale({scale}); opacity: {opacity}; z-index: {z}; background: {bg}; transition: transform 0.52s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.4s ease, box-shadow 0.4s ease;"
+                                            "transform: translate3d({tx}, 0, 0) scale({scale}); opacity: {opacity}; z-index: {z}; background: {bg}; backface-visibility: hidden; will-change: transform, opacity; transition: transform 0.44s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.34s ease;"
                                         )
                                     }
                                     class=move || {
@@ -364,9 +364,9 @@ pub fn GallerySection() -> impl IntoView {
                                         on:click=move |_| current_index.set(idx)
                                         class=move || {
                                             if current_index.get() == idx {
-                                                "h-2 w-7 rounded-full bg-[#7A1620] transition-all duration-300 cursor-pointer"
+                                                "h-2 w-7 rounded-full bg-[#7A1620] transition-[width,background-color] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer"
                                             } else {
-                                                "h-2 w-2 rounded-full bg-[#CBB99B] transition-all duration-300 hover:bg-[#9E845C] cursor-pointer"
+                                                "h-2 w-2 rounded-full bg-[#CBB99B] transition-[width,background-color] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-[#9E845C] cursor-pointer"
                                             }
                                         }
                                     />

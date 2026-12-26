@@ -29,7 +29,7 @@ pub fn Navbar(
                         decoding="async"
                         class="h-8.5 w-8.5 shrink-0 rounded-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)] sm:h-10 sm:w-10"
                     />
-                    <span>"Midas Touch '27"</span>
+                    <span>"Midas Touch"</span>
                 </a>
 
                 <span aria-hidden="true" class="hidden items-center gap-2.5 md:flex">

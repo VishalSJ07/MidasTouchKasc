@@ -3,6 +3,21 @@ use leptos::prelude::*;
 
 #[component]
 fn ConclaveCrestShowcase() -> impl IntoView {
+    let flip_count = RwSignal::new(0u32);
+    let is_flipping = RwSignal::new(false);
+
+    let trigger_flip = move || {
+        let is_mobile = web_sys::window()
+            .and_then(|w| w.match_media("(max-width: 767px)").ok().flatten())
+            .map(|mq| mq.matches())
+            .unwrap_or(false);
+        if !is_mobile || is_flipping.get_untracked() {
+            return;
+        }
+        flip_count.update(|c| *c = c.wrapping_add(1));
+        is_flipping.set(true);
+    };
+
     view! {
         <div class="mt-anim-crest-in relative flex aspect-square w-full max-w-[235px] items-center justify-center select-none sm:max-w-[330px] lg:max-w-[430px]">
             <svg
@@ -59,15 +74,50 @@ fn ConclaveCrestShowcase() -> impl IntoView {
                 </g>
             </svg>
 
-            <img
-                src="assets/midas-touch-logo.webp"
-                alt="Midas Touch official crest — PG Department of English, Kongunadu Arts and Science College, Coimbatore"
-                width="640"
-                height="640"
-                decoding="async"
-                fetchpriority="high"
-                class="relative z-10 h-[86%] w-[86%] rounded-full object-contain drop-shadow-[0_18px_36px_rgba(4,7,18,0.72)] transition-transform duration-300 hover:scale-[1.03] hover:-rotate-1"
-            />
+            <button
+                type="button"
+                on:click=move |_| trigger_flip()
+                aria-label="Flip Midas Touch medallion crest"
+                class="no-depth mt-coin-scene relative z-10 h-[86%] w-[86%] rounded-full border-0 bg-transparent p-0 outline-none focus-visible:ring-2 focus-visible:ring-[#E8C56E] cursor-pointer md:cursor-default md:pointer-events-none"
+                style="-webkit-tap-highlight-color: transparent; touch-action: manipulation;"
+            >
+                {move || {
+                    let _ = flip_count.get();
+                    let cls = if is_flipping.get() { "mt-coin-body is-flipping" } else { "mt-coin-body" };
+                    view! {
+                        <div
+                            class=cls
+                            on:animationend=move |_| is_flipping.set(false)
+                        >
+                            <span aria-hidden="true" class="mt-coin-edge mt-coin-edge-1" />
+                            <span aria-hidden="true" class="mt-coin-edge mt-coin-edge-2" />
+                            <span aria-hidden="true" class="mt-coin-edge mt-coin-edge-3" />
+
+                            <img
+                                src="assets/midas-touch-logo.webp"
+                                alt="Midas Touch official crest — PG Department of English, Kongunadu Arts and Science College, Coimbatore"
+                                width="640"
+                                height="640"
+                                decoding="async"
+                                fetchpriority="high"
+                                draggable="false"
+                                class="mt-coin-face mt-coin-front h-full w-full rounded-full object-contain drop-shadow-[0_18px_36px_rgba(4,7,18,0.72)]"
+                            />
+
+                            <img
+                                src="assets/midas-touch-logo.webp"
+                                alt=""
+                                aria-hidden="true"
+                                width="640"
+                                height="640"
+                                decoding="async"
+                                draggable="false"
+                                class="mt-coin-face mt-coin-back h-full w-full rounded-full object-contain drop-shadow-[0_18px_36px_rgba(4,7,18,0.72)]"
+                            />
+                        </div>
+                    }
+                }}
+            </button>
         </div>
     }
 }
@@ -97,14 +147,11 @@ pub fn Hero(on_register_click: Callback<()>) -> impl IntoView {
                         <span class="mt-anim-fade-up inline lg:block" style="animation-delay: 80ms;">
                             "Midas "
                         </span>
-                        <span class="mt-anim-fade-up inline lg:block" style="animation-delay: 160ms;">
-                            "Touch "
-                        </span>
                         <span
                             class="mt-anim-fade-up inline text-[#E4C26B] lg:block"
-                            style="animation-delay: 240ms;"
+                            style="animation-delay: 160ms;"
                         >
-                            "'27"
+                            "Touch"
                         </span>
                     </h1>
 

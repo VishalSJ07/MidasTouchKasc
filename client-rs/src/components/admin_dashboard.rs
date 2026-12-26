@@ -571,7 +571,7 @@ pub fn AdminDashboard(on_back_to_site: Callback<()>) -> impl IntoView {
                                                         <span class="text-[12px] text-[#7A5A46]">{format!("{pct}%")}</span>
                                                     </div>
                                                     <div class="h-2 w-full overflow-hidden rounded-full bg-[#EFE3CE]">
-                                                        <div class=format!("h-full rounded-full transition-all duration-500 {bar_cls}") style=format!("width: {pct}%;") />
+                                                        <div class=format!("h-full w-full origin-left rounded-full will-change-transform transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] {bar_cls}") style=format!("transform: scaleX({});", (pct as f64 / 100.0).clamp(0.0, 1.0)) />
                                                     </div>
                                                 </div>
                                             </div>
@@ -1125,7 +1125,7 @@ pub fn AdminDashboard(on_back_to_site: Callback<()>) -> impl IntoView {
                                     <h1 class="font-royal-serif mt-3 text-[26px] font-bold leading-tight text-[#7A1620]">
                                         "Admin Sign In"
                                     </h1>
-                                    <p class="mt-0.5 text-[13px] text-[#7A5A46]">"Midas Touch '27"</p>
+                                    <p class="mt-0.5 text-[13px] text-[#7A5A46]">"Midas Touch"</p>
                                 </div>
 
                                 <Show when=move || !auth_error.get().is_empty()>
@@ -1221,8 +1221,7 @@ pub fn AdminDashboard(on_back_to_site: Callback<()>) -> impl IntoView {
                                         class="h-7.5 w-7.5 shrink-0 rounded-full object-contain"
                                     />
                                     <span class="font-royal-serif truncate text-[18px] font-bold sm:text-[20px]">
-                                        "Midas Touch "
-                                        <span class="text-[#F4D160]">"'27"</span>
+                                        "Midas Touch"
                                     </span>
                                     <span class="hidden rounded-full border border-[#C9A24A]/70 bg-[#550F16] px-2 py-0.5 text-[11px] font-semibold text-[#F4D160] sm:inline">
                                         "Admin"
@@ -1315,7 +1314,7 @@ pub fn AdminDashboard(on_back_to_site: Callback<()>) -> impl IntoView {
                                             <span class="ml-1 font-sans text-[13px] font-normal text-[#7A5A46]">{format!("/ {total_cap}")}</span>
                                         </div>
                                         <div class="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#EFE3CE]">
-                                            <div class="h-full rounded-full bg-[#7A1620] transition-all duration-500" style=format!("width: {pct}%;") />
+                                            <div class="h-full w-full origin-left rounded-full bg-[#7A1620] will-change-transform transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]" style=format!("transform: scaleX({});", (pct as f64 / 100.0).clamp(0.0, 1.0)) />
                                         </div>
                                     </div>
 

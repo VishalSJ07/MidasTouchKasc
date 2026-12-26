@@ -104,7 +104,7 @@ pub fn DelegatePassModal(data: PassModalData, on_close: Callback<()>) -> impl In
                                 />
                                 <div>
                                     <div class="font-royal-serif text-[20px] font-bold leading-tight text-[#7A1620]">
-                                        "Midas Touch '27"
+                                        "Midas Touch"
                                     </div>
                                     <div class="text-[12px] font-semibold text-[#241914]">
                                         "Kongunadu Arts and Science College (Autonomous)"

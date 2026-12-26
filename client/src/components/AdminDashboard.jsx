@@ -606,7 +606,7 @@ export default function AdminDashboard({ onBackToSite }) {
               <h1 className="font-royal-serif mt-3 text-[26px] font-bold leading-tight text-[#7A1620]">
                 Admin Sign In
               </h1>
-              <p className="mt-0.5 text-[13px] text-[#7A5A46]">Midas Touch &apos;27</p>
+              <p className="mt-0.5 text-[13px] text-[#7A5A46]">Midas Touch</p>
             </div>
 
             {authError && (
@@ -713,7 +713,7 @@ export default function AdminDashboard({ onBackToSite }) {
                 className="h-7.5 w-7.5 shrink-0 rounded-full object-contain"
               />
               <span className="font-royal-serif truncate text-[18px] font-bold sm:text-[20px]">
-                Midas Touch <span className="text-[#F4D160]">&apos;27</span>
+                Midas Touch
               </span>
               <span className="hidden rounded-full border border-[#C9A24A]/70 bg-[#550F16] px-2 py-0.5 text-[11px] font-semibold text-[#F4D160] sm:inline">
                 Admin
@@ -796,8 +796,8 @@ export default function AdminDashboard({ onBackToSite }) {
             </div>
             <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#EFE3CE]">
               <div
-                className="h-full rounded-full bg-[#7A1620] transition-all duration-500"
-                style={{ width: `${fillPct}%` }}
+                className="h-full w-full origin-left rounded-full bg-[#7A1620] will-change-transform transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                style={{ transform: `scaleX(${Math.max(0, Math.min(100, fillPct)) / 100})` }}
               />
             </div>
           </div>
@@ -948,14 +948,14 @@ export default function AdminDashboard({ onBackToSite }) {
                             </div>
                             <div className="h-2 w-full overflow-hidden rounded-full bg-[#EFE3CE]">
                               <div
-                                className={`h-full rounded-full transition-all duration-500 ${
+                                className={`h-full w-full origin-left rounded-full will-change-transform transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                                   status === 'Full'
                                     ? 'bg-[#9E1420]'
                                     : status === 'Filling fast'
                                     ? 'bg-[#C46E17]'
                                     : 'bg-[#C9971C]'
                                 }`}
-                                style={{ width: `${pct}%` }}
+                                style={{ transform: `scaleX(${Math.max(0, Math.min(100, pct)) / 100})` }}
                               />
                             </div>
                           </div>

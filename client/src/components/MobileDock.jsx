@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Home, Trophy, Calendar, Camera, Phone, UserCheck } from 'lucide-react';
 
 const DOCK_ITEMS = [
@@ -26,6 +26,8 @@ const REGISTER_IDLE_STYLE = {
 
 export default function MobileDock({ activePage = 'home', onRegisterClick, onPreviewChange }) {
   const trackRef = useRef(null);
+  const capsuleRef = useRef(null);
+  const rafRef = useRef(null);
   const dragStateRef = useRef({
     active: false,
     pointerId: null,
@@ -36,14 +38,29 @@ export default function MobileDock({ activePage = 'home', onRegisterClick, onPre
   });
   const suppressClickRef = useRef(false);
 
-  const [dragSlot, setDragSlot] = useState(null);
+  const [dragHighlightIndex, setDragHighlightIndex] = useState(null);
 
   const activeIndex = DOCK_ITEMS.findIndex((item) => item.id === activePage);
-  const isDragging = dragSlot !== null;
-  const visualSlot = isDragging ? dragSlot : activeIndex;
-  const highlightedIndex =
-    visualSlot >= 0 ? Math.max(0, Math.min(LAST_INDEX, Math.round(visualSlot))) : -1;
-  const showCapsule = visualSlot >= 0;
+  const isDragging = dragHighlightIndex !== null;
+  const highlightedIndex = isDragging ? dragHighlightIndex : activeIndex;
+  const showCapsule = isDragging || activeIndex >= 0;
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+      }
+    };
+  }, []);
+
+  const applyCapsuleTransform = (slot, dragging) => {
+    const el = capsuleRef.current;
+    if (!el) return;
+    el.style.transition = dragging
+      ? 'none'
+      : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease';
+    el.style.transform = `translate3d(${slot * 100}%, 0, 0) scale(${dragging ? 1.06 : 1})`;
+  };
 
   const slotFromClientX = (clientX) => {
     const el = trackRef.current;
@@ -96,14 +113,26 @@ export default function MobileDock({ activePage = 'home', onRegisterClick, onPre
       } catch {
         // Ignore capture errors on browsers that disallow capture for this pointer
       }
+      setDragHighlightIndex(drag.lastIndex);
     }
 
     const nextSlot = slotFromClientX(e.clientX);
     const nextIndex = Math.max(0, Math.min(LAST_INDEX, Math.round(nextSlot)));
     drag.lastSlot = nextSlot;
-    setDragSlot(nextSlot);
+
+    // Coalesce capsule transform writes onto native display vsync (60/90/120/144Hz)
+    if (rafRef.current === null) {
+      rafRef.current = window.requestAnimationFrame(() => {
+        rafRef.current = null;
+        if (dragStateRef.current.active && dragStateRef.current.moved) {
+          applyCapsuleTransform(dragStateRef.current.lastSlot, true);
+        }
+      });
+    }
+
     if (nextIndex !== drag.lastIndex) {
       drag.lastIndex = nextIndex;
+      setDragHighlightIndex(nextIndex);
       onPreviewChange?.(DOCK_ITEMS[nextIndex].id, false);
     }
   };
@@ -112,8 +141,14 @@ export default function MobileDock({ activePage = 'home', onRegisterClick, onPre
     const drag = dragStateRef.current;
     if (!drag.active || drag.pointerId !== e.pointerId) return;
 
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+
     const wasMoved = drag.moved;
-    const targetItem = DOCK_ITEMS[Math.max(0, Math.min(LAST_INDEX, Math.round(drag.lastSlot)))];
+    const targetIdx = Math.max(0, Math.min(LAST_INDEX, Math.round(drag.lastSlot)));
+    const targetItem = DOCK_ITEMS[targetIdx];
 
     if (wasMoved) {
       try {
@@ -134,15 +169,19 @@ export default function MobileDock({ activePage = 'home', onRegisterClick, onPre
       lastSlot: 0,
       lastIndex: -1,
     };
-    setDragSlot(null);
 
     if (wasMoved) {
-      if (shouldCommit && targetItem && targetItem.id !== activePage) {
+      const willNavigate = shouldCommit && targetItem && targetItem.id !== activePage;
+      applyCapsuleTransform(willNavigate ? targetIdx : Math.max(0, activeIndex), false);
+      setDragHighlightIndex(null);
+      if (willNavigate) {
         onPreviewChange?.(null, false);
         navigateToItem(targetItem);
       } else {
         onPreviewChange?.(null, true);
       }
+    } else {
+      setDragHighlightIndex(null);
     }
   };
 
@@ -158,6 +197,8 @@ export default function MobileDock({ activePage = 'home', onRegisterClick, onPre
     }
   };
 
+  const restingSlot = activeIndex >= 0 ? activeIndex : 0;
+
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center px-2.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] md:hidden print:hidden">
       <nav
@@ -167,6 +208,7 @@ export default function MobileDock({ activePage = 'home', onRegisterClick, onPre
           boxShadow:
             '0 12px 30px rgba(8,4,6,0.38), 0 2px 0 #A27E35, inset 0 1px 0 #FFFFFF, inset 0 0 0 3px #FAF2E4, inset 0 0 0 4px rgba(201,162,74,0.3)',
           WebkitTouchCallout: 'none',
+          backfaceVisibility: 'hidden',
         }}
         className="pointer-events-auto relative flex h-[64px] w-full max-w-[400px] select-none items-center rounded-full border-[1.5px] border-[#C9A24A] px-4"
       >
@@ -200,16 +242,20 @@ export default function MobileDock({ activePage = 'home', onRegisterClick, onPre
             className="pointer-events-none absolute inset-y-0 right-0 z-0 rounded-full border border-[#C9A24A]"
           />
 
-          {/* Sliding crimson enamel indicator */}
+          {/* Sliding crimson enamel indicator (direct rAF GPU transform while dragging) */}
           {showCapsule && (
             <span
+              ref={capsuleRef}
               aria-hidden="true"
               style={{
                 ...ACTIVE_CAPSULE_STYLE,
                 width: `calc(100% / ${DOCK_ITEMS.length})`,
-                transform: `translate3d(${visualSlot * 100}%, 0, 0) scale(${isDragging ? 1.06 : 1})`,
+                backfaceVisibility: 'hidden',
+                transform: isDragging
+                  ? `translate3d(${dragHighlightIndex * 100}%, 0, 0) scale(1.06)`
+                  : `translate3d(${restingSlot * 100}%, 0, 0) scale(1)`,
                 transition: isDragging
-                  ? 'box-shadow 140ms ease'
+                  ? 'none'
                   : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease',
               }}
               className="pointer-events-none absolute inset-y-0 left-0 z-10 rounded-full border border-[#C9A24A] will-change-transform"

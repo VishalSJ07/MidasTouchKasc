@@ -55,7 +55,7 @@ export default function Footer({ topColor = '#E8DAC0' }) {
                 (Autonomous), Coimbatore
               </p>
               <p className="mt-2 text-[14px] text-[#E4C26B]">
-                Midas Touch '27
+                Midas Touch
               </p>
             </div>
           </div>

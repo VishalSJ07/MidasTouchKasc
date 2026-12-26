@@ -392,7 +392,7 @@ pub fn build_single_event_export_payload(
     // ---- CSV ----
     let mut csv_lines = Vec::new();
     csv_lines.push(csv_plain_row(&[format!(
-        "═══ MIDAS TOUCH '27 — EVENT {event_num_str}: {} ═══",
+        "═══ MIDAS TOUCH — EVENT {event_num_str}: {} ═══",
         event.name
     )]));
     csv_lines.push(csv_plain_row(&[
@@ -582,7 +582,7 @@ pub fn build_single_event_export_payload(
 </head>
 <body>
   <table>
-    <tr><td colspan="{col_count}" class="banner">MIDAS TOUCH '27 — EVENT {event_num_str}: {ev_name}</td></tr>
+    <tr><td colspan="{col_count}" class="banner">MIDAS TOUCH — EVENT {event_num_str}: {ev_name}</td></tr>
     <tr><td colspan="{col_count}" class="subbanner">Kongunadu Arts and Science College (Autonomous), Coimbatore – 641 029 &nbsp;|&nbsp; Category: {cat} &nbsp;|&nbsp; Last Synced: {synced}</td></tr>
   </table>
   <table>
@@ -797,7 +797,7 @@ pub fn build_master_exports(
     let (_, iso_date, gen_date, gen_time) = now_ist_strings();
     let mut csv_lines = Vec::new();
     csv_lines.push(csv_plain_row(&[
-        "═══ MIDAS TOUCH '27 — OFFICIAL DELEGATE REGISTRATION REPORT ═══".to_string(),
+        "═══ MIDAS TOUCH — OFFICIAL DELEGATE REGISTRATION REPORT ═══".to_string(),
     ]));
     csv_lines.push(csv_plain_row(&[
         "Kongunadu Arts and Science College (Autonomous), Coimbatore – 641 029, Tamil Nadu, India"
@@ -990,7 +990,7 @@ pub fn build_master_exports(
 </style></head>
 <body>
   <table>
-    <tr><td colspan="19" class="banner">MIDAS TOUCH '27 — OFFICIAL DELEGATE REGISTRATION REPORT</td></tr>
+    <tr><td colspan="19" class="banner">MIDAS TOUCH — OFFICIAL DELEGATE REGISTRATION REPORT</td></tr>
     <tr><td colspan="19" class="subbanner">Kongunadu Arts and Science College (Autonomous), Coimbatore – 641 029 &nbsp;|&nbsp; Generated: {gd} {gt} &nbsp;|&nbsp; Scope: {scope}</td></tr>
   </table>
   <table>

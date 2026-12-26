@@ -116,7 +116,7 @@ fn WaxSealStamp(unrolled: RwSignal<bool>) -> impl IntoView {
                 font-weight="700"
                 style="font-family: 'Playfair Display', 'Lora', Georgia, serif;"
             >
-                "'27"
+                "MT"
             </text>
         </svg>
     }
