@@ -150,6 +150,7 @@ export default function App() {
   const [drawerDragSlot, setDrawerDragSlot] = useState(null);
   const [previewPage, setPreviewPage] = useState(null);
   const savedScrollRef = useRef(0);
+  const dockScrollSavedRef = useRef(null);
   const closeTimerRef = useRef(null);
   const drawerTrackRef = useRef(null);
   const drawerDragRef = useRef({
@@ -203,6 +204,29 @@ export default function App() {
       window.scrollTo({ top: resetScroll ? 0 : savedScrollRef.current, behavior: 'auto' });
     }, 420);
   }, []);
+
+  const handleDockPreviewChange = useCallback(
+    (pageId, restoreScroll = true) => {
+      if (!pageId) {
+        setPreviewPage(null);
+        if (restoreScroll && dockScrollSavedRef.current !== null) {
+          window.scrollTo({ top: dockScrollSavedRef.current, behavior: 'auto' });
+        }
+        dockScrollSavedRef.current = null;
+        return;
+      }
+      if (dockScrollSavedRef.current === null) {
+        dockScrollSavedRef.current = window.scrollY || 0;
+      }
+      setPreviewPage(pageId);
+      if (pageId !== currentView) {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      } else if (dockScrollSavedRef.current !== null) {
+        window.scrollTo({ top: dockScrollSavedRef.current, behavior: 'auto' });
+      }
+    },
+    [currentView]
+  );
 
   const toggleMobileMenu = useCallback(() => {
     if (mobileMenuOpen) closeMobileMenu(false);
@@ -403,8 +427,8 @@ export default function App() {
     },
   ];
 
-  const displayedView = mobileMenuOpen && previewPage ? previewPage : currentView;
-  const isPreviewingOther = mobileMenuOpen && previewPage && previewPage !== currentView;
+  const displayedView = previewPage || currentView;
+  const isPreviewingOther = Boolean(mobileMenuOpen && previewPage && previewPage !== currentView);
 
   const footerTopColor =
     displayedView === 'about'
@@ -1280,7 +1304,11 @@ export default function App() {
         </div>
 
         {/* Mobile-Only Floating Pill Dock (< 768px; slides with the app card) */}
-        <MobileDock activePage={displayedView} onRegisterClick={goToRegister} />
+        <MobileDock
+          activePage={mobileMenuOpen ? displayedView : currentView}
+          onRegisterClick={goToRegister}
+          onPreviewChange={handleDockPreviewChange}
+        />
       </div>
 
       {/* Desktop-Only macOS-Style Floating Dock (>= 768px) */}

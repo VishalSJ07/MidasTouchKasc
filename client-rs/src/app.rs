@@ -156,6 +156,7 @@ pub fn App() -> impl IntoView {
     let mobile_menu_open = RwSignal::new(false);
     let mobile_menu_locked = RwSignal::new(false);
     let saved_scroll_y = RwSignal::new(0.0_f64);
+    let dock_saved_scroll_y = StoredValue::new(Option::<f64>::None);
     let close_gen = RwSignal::new(0u32);
     let preview_page = RwSignal::new(Option::<&'static str>::None);
     let drawer_drag_slot = RwSignal::new(Option::<f64>::None);
@@ -411,12 +412,45 @@ pub fn App() -> impl IntoView {
 
     let active_page_sig: Signal<String> = current_page.read_only().into();
     let displayed_page_sig: Signal<String> = Signal::derive(move || {
+        preview_page.get().map(|p| p.to_string()).unwrap_or_else(|| current_page.get())
+    });
+    let mobile_dock_page_sig: Signal<String> = Signal::derive(move || {
         if mobile_menu_open.get() {
-            if let Some(p) = preview_page.get() {
-                return p.to_string();
+            displayed_page_sig.get()
+        } else {
+            current_page.get()
+        }
+    });
+    let on_dock_preview_change = Callback::new(move |(page_opt, restore_scroll): (Option<&'static str>, bool)| {
+        match page_opt {
+            None => {
+                preview_page.set(None);
+                if restore_scroll {
+                    if let Some(y) = dock_saved_scroll_y.get_value() {
+                        if let Some(win) = web_sys::window() {
+                            win.scroll_to_with_x_and_y(0.0, y);
+                        }
+                    }
+                }
+                dock_saved_scroll_y.set_value(None);
+            }
+            Some(page) => {
+                if dock_saved_scroll_y.get_value().is_none() {
+                    let y = web_sys::window()
+                        .and_then(|w| w.scroll_y().ok())
+                        .unwrap_or(0.0);
+                    dock_saved_scroll_y.set_value(Some(y));
+                }
+                preview_page.set(Some(page));
+                if let Some(win) = web_sys::window() {
+                    if page != current_page.get_untracked() {
+                        win.scroll_to_with_x_and_y(0.0, 0.0);
+                    } else if let Some(y) = dock_saved_scroll_y.get_value() {
+                        win.scroll_to_with_x_and_y(0.0, y);
+                    }
+                }
             }
         }
-        current_page.get()
     });
     let mobile_menu_sig: Signal<bool> = mobile_menu_open.read_only().into();
 
@@ -1279,7 +1313,11 @@ pub fn App() -> impl IntoView {
                 </div>
 
                 // Mobile-Only Floating Pill Dock (< 768px; slides with the app card)
-                <MobileDock active_page=displayed_page_sig on_register_click=go_to_register />
+                <MobileDock
+                    active_page=mobile_dock_page_sig
+                    on_register_click=go_to_register
+                    on_preview_change=on_dock_preview_change
+                />
             </div>
 
             // Desktop-Only macOS-Style Floating Dock (>= 768px)

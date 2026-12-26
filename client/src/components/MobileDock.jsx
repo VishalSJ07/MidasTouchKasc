@@ -24,7 +24,7 @@ const REGISTER_IDLE_STYLE = {
     'inset 0 1px 0 rgba(255,250,234,0.75), 0 1px 2px rgba(74,48,18,0.18)',
 };
 
-export default function MobileDock({ activePage = 'home', onRegisterClick }) {
+export default function MobileDock({ activePage = 'home', onRegisterClick, onPreviewChange }) {
   const trackRef = useRef(null);
   const dragStateRef = useRef({
     active: false,
@@ -32,6 +32,7 @@ export default function MobileDock({ activePage = 'home', onRegisterClick }) {
     startX: 0,
     moved: false,
     lastSlot: 0,
+    lastIndex: -1,
   });
   const suppressClickRef = useRef(false);
 
@@ -77,6 +78,7 @@ export default function MobileDock({ activePage = 'home', onRegisterClick }) {
       startX: e.clientX,
       moved: false,
       lastSlot: initialSlot,
+      lastIndex: Math.round(initialSlot),
     };
   };
 
@@ -97,23 +99,27 @@ export default function MobileDock({ activePage = 'home', onRegisterClick }) {
     }
 
     const nextSlot = slotFromClientX(e.clientX);
+    const nextIndex = Math.max(0, Math.min(LAST_INDEX, Math.round(nextSlot)));
     drag.lastSlot = nextSlot;
     setDragSlot(nextSlot);
+    if (nextIndex !== drag.lastIndex) {
+      drag.lastIndex = nextIndex;
+      onPreviewChange?.(DOCK_ITEMS[nextIndex].id, false);
+    }
   };
 
   const finishDrag = (e, shouldCommit) => {
     const drag = dragStateRef.current;
     if (!drag.active || drag.pointerId !== e.pointerId) return;
 
-    if (drag.moved) {
+    const wasMoved = drag.moved;
+    const targetItem = DOCK_ITEMS[Math.max(0, Math.min(LAST_INDEX, Math.round(drag.lastSlot)))];
+
+    if (wasMoved) {
       try {
         trackRef.current?.releasePointerCapture(e.pointerId);
       } catch {
         // Ignore release errors
-      }
-      if (shouldCommit) {
-        const targetIndex = Math.max(0, Math.min(LAST_INDEX, Math.round(drag.lastSlot)));
-        navigateToItem(DOCK_ITEMS[targetIndex]);
       }
       window.setTimeout(() => {
         suppressClickRef.current = false;
@@ -126,8 +132,18 @@ export default function MobileDock({ activePage = 'home', onRegisterClick }) {
       startX: 0,
       moved: false,
       lastSlot: 0,
+      lastIndex: -1,
     };
     setDragSlot(null);
+
+    if (wasMoved) {
+      if (shouldCommit && targetItem && targetItem.id !== activePage) {
+        onPreviewChange?.(null, false);
+        navigateToItem(targetItem);
+      } else {
+        onPreviewChange?.(null, true);
+      }
+    }
   };
 
   const handleItemClick = (e, isRegister) => {

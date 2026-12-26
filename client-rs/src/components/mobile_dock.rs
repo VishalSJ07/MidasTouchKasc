@@ -52,6 +52,7 @@ fn slot_from_client_x(track_ref: NodeRef<html::Div>, client_x: i32) -> f64 {
 pub fn MobileDock(
     active_page: Signal<String>,
     on_register_click: Callback<()>,
+    #[prop(optional)] on_preview_change: Option<Callback<(Option<&'static str>, bool)>>,
 ) -> impl IntoView {
     let track_ref: NodeRef<html::Div> = NodeRef::new();
     let drag_slot = RwSignal::new(Option::<f64>::None);
@@ -60,6 +61,7 @@ pub fn MobileDock(
     let drag_start_x = StoredValue::new(0i32);
     let drag_moved = StoredValue::new(false);
     let drag_last_slot = StoredValue::new(0.0f64);
+    let drag_last_idx = StoredValue::new(-1i32);
     let suppress_click = StoredValue::new(false);
 
     let active_index = move || {
@@ -99,11 +101,13 @@ pub fn MobileDock(
             return;
         }
         suppress_click.set_value(false);
+        let init = slot_from_client_x(track_ref, ev.client_x());
         drag_active.set_value(true);
         drag_pointer_id.set_value(ev.pointer_id());
         drag_start_x.set_value(ev.client_x());
         drag_moved.set_value(false);
-        drag_last_slot.set_value(slot_from_client_x(track_ref, ev.client_x()));
+        drag_last_slot.set_value(init);
+        drag_last_idx.set_value(init.round() as i32);
     };
 
     let on_pointer_move = move |ev: PointerEvent| {
@@ -122,21 +126,28 @@ pub fn MobileDock(
             }
         }
         let next = slot_from_client_x(track_ref, ev.client_x());
+        let next_idx = next.round().clamp(0.0, LAST_INDEX) as usize;
         drag_last_slot.set_value(next);
         drag_slot.set(Some(next));
+        if drag_last_idx.get_value() != next_idx as i32 {
+            drag_last_idx.set_value(next_idx as i32);
+            if let Some(cb) = on_preview_change {
+                if let Some((id, _, _)) = DOCK_ITEMS.get(next_idx).copied() {
+                    cb.run((Some(id), false));
+                }
+            }
+        }
     };
 
     let finish_drag = move |ev: PointerEvent, commit: bool| {
         if !drag_active.get_value() || drag_pointer_id.get_value() != ev.pointer_id() {
             return;
         }
-        if drag_moved.get_value() {
+        let was_moved = drag_moved.get_value();
+        let target_idx = drag_last_slot.get_value().round().clamp(0.0, LAST_INDEX) as usize;
+        if was_moved {
             if let Some(el) = track_ref.get_untracked() {
                 let _ = el.release_pointer_capture(ev.pointer_id());
-            }
-            if commit {
-                let idx = drag_last_slot.get_value().round().clamp(0.0, LAST_INDEX) as usize;
-                navigate_to_index(idx);
             }
             set_timeout(
                 move || suppress_click.set_value(false),
@@ -145,7 +156,19 @@ pub fn MobileDock(
         }
         drag_active.set_value(false);
         drag_moved.set_value(false);
+        drag_last_idx.set_value(-1);
         drag_slot.set(None);
+        if was_moved {
+            let target_id = DOCK_ITEMS.get(target_idx).map(|(id, _, _)| *id);
+            let will_navigate = commit
+                && target_id.is_some_and(|id| active_page.get_untracked() != id);
+            if let Some(cb) = on_preview_change {
+                cb.run((None, !will_navigate));
+            }
+            if will_navigate {
+                navigate_to_index(target_idx);
+            }
+        }
     };
 
     view! {
