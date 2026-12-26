@@ -472,33 +472,20 @@ pub fn App() -> impl IntoView {
             None => {
                 let delta = idx as f64 - slot;
                 let _ = style.set_property("transition", "none");
-                let _ = style.set_property("border-radius", "24px");
                 let _ = style.set_property(
                     "transform",
-                    &format!(
-                        "translate3d(calc({}% + {}px), -14px, 0) scale(0.885)",
-                        delta * 100.0,
-                        delta * 20.0
-                    ),
+                    &format!("translate3d({}%, 0, 0)", delta * 100.0),
                 );
             }
             Some(target) => {
                 let delta = idx as f64 - target as f64;
-                let is_target = idx == target;
-                let radius = if is_target { "0px" } else { "24px" };
-                let scale = if is_target { "1" } else { "0.92" };
                 let _ = style.set_property(
                     "transition",
-                    "transform 320ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 280ms cubic-bezier(0.22, 1, 0.36, 1)",
+                    "transform 300ms cubic-bezier(0.22, 1, 0.36, 1)",
                 );
-                let _ = style.set_property("border-radius", radius);
                 let _ = style.set_property(
                     "transform",
-                    &format!(
-                        "translate3d(calc({}% + {}px), 0px, 0) scale({scale})",
-                        delta * 100.0,
-                        delta * 20.0
-                    ),
+                    &format!("translate3d({}%, 0, 0)", delta * 100.0),
                 );
             }
         }
@@ -506,10 +493,13 @@ pub fn App() -> impl IntoView {
 
     let apply_deck_transforms = move |slot: f64, settling_target: Option<usize>| {
         let base = deck_base_idx.get_untracked();
-        let next = (base + 1).min(5);
-        apply_deck_card_el(deck_card_a_ref.get_untracked(), base, slot, settling_target);
-        if next != base {
-            apply_deck_card_el(deck_card_b_ref.get_untracked(), next, slot, settling_target);
+        let start = deck_start_idx.get_untracked();
+        let target = deck_target_idx.get_untracked();
+        let pair_a = if settling_target.is_some() && start != target { start } else { base };
+        let pair_b = if settling_target.is_some() && start != target { target } else { (base + 1).min(5) };
+        apply_deck_card_el(deck_card_a_ref.get_untracked(), pair_a, slot, settling_target);
+        if pair_b != pair_a {
+            apply_deck_card_el(deck_card_b_ref.get_untracked(), pair_b, slot, settling_target);
         }
     };
 
@@ -596,13 +586,44 @@ pub fn App() -> impl IntoView {
     let on_mobile_tab_tap = Callback::new(move |target_id: &'static str| {
         let cur = current_page.get_untracked();
         let from_idx = MOBILE_DRAWER_ITEMS.iter().position(|(id, _)| *id == cur).unwrap_or(0);
-        let to_idx = MOBILE_DRAWER_ITEMS.iter().position(|(id, _)| *id == target_id);
-        let Some(to_idx) = to_idx else { return };
+        let Some(to_idx) = MOBILE_DRAWER_ITEMS.iter().position(|(id, _)| *id == target_id) else {
+            return;
+        };
         if target_id == cur {
             return;
         }
-        mobile_slide_dir.set(Some(if to_idx > from_idx { "right" } else { "left" }));
-        navigate_to_page(target_id);
+        deck_settle_gen.update(|g| *g = g.wrapping_add(1));
+        let y = web_sys::window()
+            .and_then(|w| w.scroll_y().ok())
+            .unwrap_or(0.0);
+        deck_slot.set_value(from_idx as f64);
+        mobile_slide_dir.set(None);
+        deck_saved_scroll.set(y);
+        deck_start_idx.set(from_idx);
+        deck_target_idx.set(to_idx);
+        deck_base_idx.set(from_idx.min(to_idx).min(4));
+        deck_phase_settling.set(true);
+        deck_active.set(true);
+        request_animation_frame(move || {
+            apply_deck_transforms(from_idx as f64, None);
+            request_animation_frame(move || {
+                apply_deck_transforms(from_idx as f64, Some(to_idx));
+            });
+        });
+        let my_gen = deck_settle_gen.get_untracked().wrapping_add(1);
+        deck_settle_gen.set(my_gen);
+        set_timeout(
+            move || {
+                if deck_settle_gen.get_untracked() != my_gen {
+                    return;
+                }
+                mobile_slide_dir.set(Some("settled"));
+                navigate_to_page(target_id);
+                deck_active.set(false);
+                deck_phase_settling.set(false);
+            },
+            Duration::from_millis(320),
+        );
     });
 
     let mobile_menu_sig: Signal<bool> = mobile_menu_open.read_only().into();
@@ -1514,8 +1535,14 @@ pub fn App() -> impl IntoView {
                     <div class="mt-app-deck md:hidden" aria-hidden="true">
                         {move || {
                             let base = deck_base_idx.get();
-                            let next = (base + 1).min(5);
                             let start_idx = deck_start_idx.get();
+                            let target_idx = deck_target_idx.get();
+                            let settling = deck_phase_settling.get();
+                            let (pair_a, pair_b) = if settling && start_idx != target_idx {
+                                (start_idx, target_idx)
+                            } else {
+                                (base, (base + 1).min(5))
+                            };
                             let saved_y = deck_saved_scroll.get();
                             let noop_toggle = Callback::new(|_: ()| {});
                             let noop_reg = Callback::new(|_: ()| {});
@@ -1620,17 +1647,17 @@ pub fn App() -> impl IntoView {
                                 }
                             };
 
-                            let card_a_id = MOBILE_DRAWER_ITEMS[base].0;
+                            let card_a_id = MOBILE_DRAWER_ITEMS[pair_a].0;
                             let card_a_top = match card_a_id { "about" => "#121C38", "register" => "#3A0A10", _ => "#E8DAC0" };
-                            let card_a_style = if base == start_idx && saved_y > 0.0 {
+                            let card_a_style = if pair_a == start_idx && saved_y > 0.0 {
                                 format!("transform: translateY(-{saved_y}px);")
                             } else {
                                 String::new()
                             };
 
-                            let card_b_id = MOBILE_DRAWER_ITEMS[next].0;
+                            let card_b_id = MOBILE_DRAWER_ITEMS[pair_b].0;
                             let card_b_top = match card_b_id { "about" => "#121C38", "register" => "#3A0A10", _ => "#E8DAC0" };
-                            let card_b_style = if next == start_idx && saved_y > 0.0 {
+                            let card_b_style = if pair_b == start_idx && saved_y > 0.0 {
                                 format!("transform: translateY(-{saved_y}px);")
                             } else {
                                 String::new()
@@ -1647,7 +1674,7 @@ pub fn App() -> impl IntoView {
                                         <Footer top_color=card_a_top />
                                     </div>
                                 </div>
-                                {(next != base).then(|| view! {
+                                {(pair_b != pair_a).then(|| view! {
                                     <div node_ref=deck_card_b_ref class="mt-app-deck-card">
                                         <div class="flex min-h-screen flex-col" style=card_b_style>
                                             <InstitutionalHeader />

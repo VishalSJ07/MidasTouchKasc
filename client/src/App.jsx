@@ -262,15 +262,11 @@ export default function App() {
       if (settlingTarget === null) {
         const delta = idx - slot;
         el.style.transition = 'none';
-        el.style.borderRadius = '24px';
-        el.style.transform = `translate3d(calc(${delta * 100}% + ${delta * 20}px), -14px, 0) scale(0.885)`;
+        el.style.transform = `translate3d(${delta * 100}%, 0, 0)`;
       } else {
         const delta = idx - settlingTarget;
-        const isTarget = idx === settlingTarget;
-        el.style.transition =
-          'transform 320ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 280ms cubic-bezier(0.22, 1, 0.36, 1)';
-        el.style.borderRadius = isTarget ? '0px' : '24px';
-        el.style.transform = `translate3d(calc(${delta * 100}% + ${delta * 20}px), 0px, 0) scale(${isTarget ? 1 : 0.92})`;
+        el.style.transition = 'transform 300ms cubic-bezier(0.22, 1, 0.36, 1)';
+        el.style.transform = `translate3d(${delta * 100}%, 0, 0)`;
       }
     });
   }, []);
@@ -370,18 +366,46 @@ export default function App() {
       const fromIdx = MOBILE_DRAWER_ITEMS.findIndex((item) => item.id === currentView);
       const toIdx = MOBILE_DRAWER_ITEMS.findIndex((item) => item.id === targetId);
       if (toIdx < 0 || targetId === currentView) return;
-      setMobileSlideDir(toIdx > fromIdx ? 'right' : 'left');
-      const pathSeg = (window.location.pathname || '').replace(/\/+$/, '').split('/').pop()?.toLowerCase();
-      if (pathSeg && VALID_PAGES.has(pathSeg) && pathSeg !== 'index.html') {
-        const basePath = window.location.pathname.slice(0, window.location.pathname.length - pathSeg.length);
-        window.history.pushState({}, '', `${basePath}#${targetId}`);
-      } else if (window.location.hash !== `#${targetId}`) {
-        window.location.hash = `#${targetId}`;
+      if (deckSettleTimerRef.current) {
+        window.clearTimeout(deckSettleTimerRef.current);
+        deckSettleTimerRef.current = null;
       }
-      setCurrentView(targetId);
-      window.scrollTo({ top: 0, behavior: 'auto' });
+      const startIdx = Math.max(0, fromIdx);
+      const minVisible = Math.min(startIdx, toIdx);
+      const safeBase = Math.max(0, Math.min(MOBILE_DRAWER_LAST_INDEX - 1, minVisible));
+      const savedY = window.scrollY || 0;
+      deckSlotRef.current = startIdx;
+      setMobileSlideDir(null);
+      setDeckState({
+        phase: 'dragging',
+        baseIdx: safeBase,
+        startIdx,
+        targetIdx: toIdx,
+        savedScrollY: savedY,
+      });
+      window.requestAnimationFrame(() => {
+        applyDeckCardTransforms(startIdx, null);
+        window.requestAnimationFrame(() => {
+          setDeckState((prev) => (prev ? { ...prev, phase: 'settling', targetIdx: toIdx } : null));
+          applyDeckCardTransforms(startIdx, toIdx);
+        });
+      });
+      deckSettleTimerRef.current = window.setTimeout(() => {
+        deckSettleTimerRef.current = null;
+        const pathSeg = (window.location.pathname || '').replace(/\/+$/, '').split('/').pop()?.toLowerCase();
+        if (pathSeg && VALID_PAGES.has(pathSeg) && pathSeg !== 'index.html') {
+          const basePath = window.location.pathname.slice(0, window.location.pathname.length - pathSeg.length);
+          window.history.pushState({}, '', `${basePath}#${targetId}`);
+        } else if (window.location.hash !== `#${targetId}`) {
+          window.location.hash = `#${targetId}`;
+        }
+        setMobileSlideDir('settled');
+        setCurrentView(targetId);
+        window.scrollTo({ top: 0, behavior: 'auto' });
+        setDeckState(null);
+      }, 320);
     },
-    [currentView]
+    [currentView, applyDeckCardTransforms]
   );
 
   useEffect(() => {
@@ -1499,7 +1523,7 @@ export default function App() {
         {/* iPhone-Style Mobile App Switcher Deck (mounted only while sliding MobileDock) */}
         {deckState && (
           <div className="mt-app-deck md:hidden" aria-hidden="true">
-            {Array.from(new Set([deckState.baseIdx, Math.min(MOBILE_DRAWER_LAST_INDEX, deckState.baseIdx + 1), deckState.targetIdx])).map((idx) => {
+            {Array.from(new Set([deckState.baseIdx, Math.min(MOBILE_DRAWER_LAST_INDEX, deckState.baseIdx + 1), deckState.startIdx, deckState.targetIdx])).map((idx) => {
               const item = MOBILE_DRAWER_ITEMS[idx];
               if (!item) return null;
               const pageId = item.id;
