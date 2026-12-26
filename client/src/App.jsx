@@ -149,8 +149,14 @@ export default function App() {
   const [savedScrollY, setSavedScrollY] = useState(0);
   const [drawerDragHighlightIndex, setDrawerDragHighlightIndex] = useState(null);
   const [previewPage, setPreviewPage] = useState(null);
+  const [deckState, setDeckState] = useState(null);
+  // deckState = { phase: 'dragging' | 'settling', baseIdx, startIdx, targetIdx, savedScrollY }
+  const [mobileSlideDir, setMobileSlideDir] = useState(null);
   const savedScrollRef = useRef(0);
   const dockScrollSavedRef = useRef(null);
+  const deckSlotRef = useRef(0);
+  const deckCardRefs = useRef({});
+  const deckSettleTimerRef = useRef(null);
   const closeTimerRef = useRef(null);
   const drawerTrackRef = useRef(null);
   const drawerCapsuleRef = useRef(null);
@@ -243,8 +249,149 @@ export default function App() {
     return () => {
       if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
       if (drawerRafRef.current !== null) window.cancelAnimationFrame(drawerRafRef.current);
+      if (deckSettleTimerRef.current) window.clearTimeout(deckSettleTimerRef.current);
     };
   }, []);
+
+  const applyDeckCardTransforms = useCallback((slot, settlingTarget) => {
+    const refs = deckCardRefs.current;
+    Object.keys(refs).forEach((key) => {
+      const el = refs[key];
+      if (!el) return;
+      const idx = Number(key);
+      if (settlingTarget === null) {
+        const delta = idx - slot;
+        el.style.transition = 'none';
+        el.style.borderRadius = '24px';
+        el.style.transform = `translate3d(calc(${delta * 100}% + ${delta * 20}px), -14px, 0) scale(0.885)`;
+      } else {
+        const delta = idx - settlingTarget;
+        const isTarget = idx === settlingTarget;
+        el.style.transition =
+          'transform 320ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 280ms cubic-bezier(0.22, 1, 0.36, 1)';
+        el.style.borderRadius = isTarget ? '0px' : '24px';
+        el.style.transform = `translate3d(calc(${delta * 100}% + ${delta * 20}px), 0px, 0) scale(${isTarget ? 1 : 0.92})`;
+      }
+    });
+  }, []);
+
+  const handleDockSwitchStart = useCallback(
+    (startSlot) => {
+      if (deckSettleTimerRef.current) {
+        window.clearTimeout(deckSettleTimerRef.current);
+        deckSettleTimerRef.current = null;
+      }
+      const clamped = Math.max(0, Math.min(MOBILE_DRAWER_LAST_INDEX, startSlot));
+      const baseIdx = Math.min(MOBILE_DRAWER_LAST_INDEX - 1, Math.floor(clamped));
+      const startIdx = Math.max(
+        0,
+        MOBILE_DRAWER_ITEMS.findIndex((item) => item.id === currentView)
+      );
+      deckSlotRef.current = clamped;
+      setMobileSlideDir(null);
+      setDeckState({
+        phase: 'dragging',
+        baseIdx,
+        startIdx,
+        targetIdx: startIdx,
+        savedScrollY: window.scrollY || 0,
+      });
+      window.requestAnimationFrame(() => {
+        applyDeckCardTransforms(clamped, null);
+      });
+    },
+    [currentView, applyDeckCardTransforms]
+  );
+
+  const handleDockSwitchMove = useCallback(
+    (slot) => {
+      const clamped = Math.max(0, Math.min(MOBILE_DRAWER_LAST_INDEX, slot));
+      deckSlotRef.current = clamped;
+      const nextBase = Math.min(MOBILE_DRAWER_LAST_INDEX - 1, Math.floor(clamped));
+      applyDeckCardTransforms(clamped, null);
+      setDeckState((prev) => {
+        if (!prev || prev.phase !== 'dragging') return prev;
+        if (prev.baseIdx === nextBase) return prev;
+        return { ...prev, baseIdx: nextBase };
+      });
+    },
+    [applyDeckCardTransforms]
+  );
+
+  const handleDockSwitchEnd = useCallback(
+    (targetIdx, commit) => {
+      const clampedTarget = Math.max(0, Math.min(MOBILE_DRAWER_LAST_INDEX, targetIdx));
+      const targetItem = MOBILE_DRAWER_ITEMS[clampedTarget];
+      const willChange = Boolean(commit && targetItem && targetItem.id !== currentView);
+
+      setDeckState((prev) => {
+        if (!prev) return null;
+        const resolvedTarget = willChange ? clampedTarget : prev.startIdx;
+        const minVisible = Math.min(prev.baseIdx, resolvedTarget);
+        const safeBase = Math.max(0, Math.min(MOBILE_DRAWER_LAST_INDEX - 1, minVisible));
+        window.requestAnimationFrame(() => {
+          applyDeckCardTransforms(deckSlotRef.current, resolvedTarget);
+        });
+        if (deckSettleTimerRef.current) {
+          window.clearTimeout(deckSettleTimerRef.current);
+        }
+        deckSettleTimerRef.current = window.setTimeout(() => {
+          deckSettleTimerRef.current = null;
+          const savedY = prev.savedScrollY;
+          if (willChange && targetItem) {
+            const pathSeg = (window.location.pathname || '').replace(/\/+$/, '').split('/').pop()?.toLowerCase();
+            if (pathSeg && VALID_PAGES.has(pathSeg) && pathSeg !== 'index.html') {
+              const basePath = window.location.pathname.slice(0, window.location.pathname.length - pathSeg.length);
+              window.history.pushState({}, '', `${basePath}#${targetItem.id}`);
+            } else if (window.location.hash !== `#${targetItem.id}`) {
+              window.location.hash = `#${targetItem.id}`;
+            }
+            setMobileSlideDir('settled');
+            setCurrentView(targetItem.id);
+            window.scrollTo({ top: 0, behavior: 'auto' });
+          } else {
+            window.scrollTo({ top: savedY, behavior: 'auto' });
+          }
+          setDeckState(null);
+        }, 320);
+        return {
+          ...prev,
+          phase: 'settling',
+          baseIdx: safeBase,
+          targetIdx: resolvedTarget,
+        };
+      });
+    },
+    [currentView, applyDeckCardTransforms]
+  );
+
+  const handleMobileTabTap = useCallback(
+    (targetId) => {
+      const fromIdx = MOBILE_DRAWER_ITEMS.findIndex((item) => item.id === currentView);
+      const toIdx = MOBILE_DRAWER_ITEMS.findIndex((item) => item.id === targetId);
+      if (toIdx < 0 || targetId === currentView) return;
+      setMobileSlideDir(toIdx > fromIdx ? 'right' : 'left');
+      const pathSeg = (window.location.pathname || '').replace(/\/+$/, '').split('/').pop()?.toLowerCase();
+      if (pathSeg && VALID_PAGES.has(pathSeg) && pathSeg !== 'index.html') {
+        const basePath = window.location.pathname.slice(0, window.location.pathname.length - pathSeg.length);
+        window.history.pushState({}, '', `${basePath}#${targetId}`);
+      } else if (window.location.hash !== `#${targetId}`) {
+        window.location.hash = `#${targetId}`;
+      }
+      setCurrentView(targetId);
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    },
+    [currentView]
+  );
+
+  useEffect(() => {
+    if (!deckState) return;
+    if (deckState.phase === 'dragging') {
+      applyDeckCardTransforms(deckSlotRef.current, null);
+    } else if (deckState.phase === 'settling') {
+      applyDeckCardTransforms(deckSlotRef.current, deckState.targetIdx);
+    }
+  }, [deckState, applyDeckCardTransforms]);
 
   useEffect(() => {
     if (!mobileMenuOpen) return undefined;
@@ -746,7 +893,7 @@ export default function App() {
         )}
 
         <div
-          className="flex min-h-screen flex-1 flex-col"
+          className={`flex min-h-screen flex-1 flex-col ${deckState ? 'invisible' : ''}`}
           style={
             mobileMenuLocked
               ? { transform: `translateY(-${isPreviewingOther ? 0 : savedScrollY}px)` }
@@ -764,7 +911,15 @@ export default function App() {
 
         <main
           key={previewPage ? 'previewing' : currentView}
-          className={`flex-1 flex flex-col ${previewPage ? '' : 'mt-page-enter'}`}
+          className={`flex-1 flex flex-col ${
+            previewPage || mobileSlideDir === 'settled'
+              ? ''
+              : mobileSlideDir === 'right'
+              ? 'mt-switch-from-right md:mt-page-enter'
+              : mobileSlideDir === 'left'
+              ? 'mt-switch-from-left md:mt-page-enter'
+              : 'mt-page-enter'
+          }`}
         >
           {/* HOME PAGE */}
           {displayedView === 'home' && (
@@ -1341,11 +1496,194 @@ export default function App() {
         <Footer topColor={footerTopColor} />
         </div>
 
+        {/* iPhone-Style Mobile App Switcher Deck (mounted only while sliding MobileDock) */}
+        {deckState && (
+          <div className="mt-app-deck md:hidden" aria-hidden="true">
+            {Array.from(new Set([deckState.baseIdx, Math.min(MOBILE_DRAWER_LAST_INDEX, deckState.baseIdx + 1), deckState.targetIdx])).map((idx) => {
+              const item = MOBILE_DRAWER_ITEMS[idx];
+              if (!item) return null;
+              const pageId = item.id;
+              const cardTopColor =
+                pageId === 'about'
+                  ? '#121C38'
+                  : pageId === 'register'
+                  ? '#3A0A10'
+                  : '#E8DAC0';
+              const yOffset = idx === deckState.startIdx ? deckState.savedScrollY : 0;
+
+              return (
+                <div
+                  key={pageId}
+                  ref={(el) => {
+                    if (el) deckCardRefs.current[idx] = el;
+                    else delete deckCardRefs.current[idx];
+                  }}
+                  className="mt-app-deck-card"
+                >
+                  <div
+                    className="flex min-h-screen flex-col"
+                    style={yOffset ? { transform: `translateY(-${yOffset}px)` } : undefined}
+                  >
+                    <InstitutionalHeader />
+                    <Navbar mobileMenuOpen={false} onToggleMobileMenu={() => {}} />
+                    <div className="flex flex-1 flex-col">
+                      {pageId === 'home' && (
+                        <>
+                          <Hero onRegisterClick={() => {}} />
+                          <section className="bg-parchment-textured flex-1 py-12 text-[#241914] sm:py-16">
+                            <div className="site-container">
+                              <div className="mx-auto max-w-2xl text-center">
+                                <h2 className="font-blackletter text-[34px] leading-tight text-[#7A1620] sm:text-[42px]">
+                                  Explore the Conclave
+                                </h2>
+                                <GoldDiamondDivider />
+                              </div>
+                              <div className="mt-9 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+                                {exploreCards.map(({ href, title, desc, Icon }) => (
+                                  <div
+                                    key={href}
+                                    className="rounded-[8px] border border-[#B5A074] bg-[#F1E6CE] p-1.5 shadow-xs"
+                                  >
+                                    <div className="flex h-full flex-col justify-between rounded-[6px] border border-[#D4C39D] bg-[#FAF4E6] p-5">
+                                      <div>
+                                        <span className="flex h-11 w-11 items-center justify-center rounded-full border border-[#C9A24A] bg-[#7A1620] text-[#F5E3B3]">
+                                          <Icon className="h-5 w-5" aria-hidden="true" />
+                                        </span>
+                                        <h3 className="font-royal-serif mt-4 text-[22px] font-bold text-[#241914]">
+                                          {title}
+                                        </h3>
+                                        <p className="mt-1.5 text-[14.5px] leading-relaxed text-[#5C4B3B]">
+                                          {desc}
+                                        </p>
+                                      </div>
+                                      <span className="mt-4 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#7A1620]">
+                                        <span>Go to</span>
+                                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                                      </span>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          </section>
+                        </>
+                      )}
+                      {pageId === 'events' && (
+                        <section className="bg-parchment-textured flex-1 py-12 text-[#241914] sm:py-16">
+                          <div className="site-container">
+                            <div className="mx-auto max-w-2xl text-center">
+                              <h2 className="font-blackletter text-[38px] leading-tight text-[#7A1620] sm:text-[50px]">
+                                The Competitions
+                              </h2>
+                              <GoldDiamondDivider />
+                              <p className="font-royal-serif mt-2 text-[17px] text-[#4E3D2F]">
+                                Choose a track or browse every announced event.
+                              </p>
+                            </div>
+                            <div className="mt-8 grid grid-cols-2 gap-3.5 sm:grid-cols-4 sm:gap-5">
+                              {banners.map(({ id, title, tone, Icon }) => {
+                                const isCrimson = tone === 'crimson';
+                                return (
+                                  <div key={id} className="w-full">
+                                    <div className={`heraldic-pennant relative flex min-h-[172px] flex-col items-center justify-center px-3 pt-5 pb-8 text-center ${isCrimson ? 'bg-[#7E1721]' : 'bg-[#1B2D59]'}`}>
+                                      <div className="heraldic-pennant pointer-events-none absolute inset-1.5 border border-[#C9A24A]/65" />
+                                      <div className="relative z-10 flex h-12 w-10 items-center justify-center">
+                                        <svg viewBox="0 0 64 74" className="absolute inset-0 h-full w-full" aria-hidden="true">
+                                          <path d="M6 6 L58 6 L58 38 C58 55 32 68 32 68 C32 68 6 55 6 38 Z" fill="#F5EBCD" stroke="#C9A24A" strokeWidth="3" />
+                                        </svg>
+                                        <Icon className={`relative z-10 h-5 w-5 ${isCrimson ? 'text-[#7E1721]' : 'text-[#1B2D59]'}`} />
+                                      </div>
+                                      <span className="font-royal-serif relative z-10 mt-3 text-[14.5px] font-semibold leading-snug text-[#FAF0D7]">
+                                        {title}
+                                      </span>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </section>
+                      )}
+                      {pageId === 'about' && (
+                        <section className="bg-royal-night flex-1 py-12 text-[#F5EEDB] sm:py-16">
+                          <div className="site-container">
+                            <div className="mx-auto max-w-2xl text-center">
+                              <h2 className="font-blackletter text-[38px] leading-tight text-[#E4C26B]">
+                                About Midas Touch
+                              </h2>
+                              <GoldDiamondDivider />
+                              <p className="font-royal-serif mt-3 text-[17px] leading-relaxed text-[#E9E2CE]">
+                                Hosted by the PG Department of English, Kongunadu Arts and Science College (Autonomous), Coimbatore in March 2027.
+                              </p>
+                            </div>
+                            <div className="mt-8 grid grid-cols-1 gap-4">
+                              {scheduleDays.map((d) => (
+                                <div key={d.numeral} className="rounded-[8px] border border-[#C9A24A]/40 bg-[#121D3A] p-5">
+                                  <p className="font-royal-serif text-[13px] font-semibold uppercase tracking-[0.14em] text-[#E4C26B]">
+                                    Day {d.numeral} · {d.venue}
+                                  </p>
+                                  <h3 className="font-royal-serif mt-1 text-[21px] font-bold text-[#FAF1DC]">
+                                    {d.title}
+                                  </h3>
+                                  <p className="mt-1 text-[14px] text-[#CBD2E4]">{d.detail}</p>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        </section>
+                      )}
+                      {pageId === 'gallery' && <GallerySection />}
+                      {pageId === 'contact' && (
+                        <section className="bg-parchment-textured flex-1 py-12 text-[#241914] sm:py-16">
+                          <div className="site-container">
+                            <div className="mx-auto max-w-2xl text-center">
+                              <h2 className="font-blackletter text-[38px] leading-tight text-[#7A1620]">
+                                Contact &amp; Venue
+                              </h2>
+                              <GoldDiamondDivider />
+                              <p className="font-royal-serif mt-3 text-[17px] text-[#4E3D2F]">
+                                Kongunadu Arts and Science College (Autonomous), G.N. Mills Post, Coimbatore – 641029.
+                              </p>
+                            </div>
+                          </div>
+                        </section>
+                      )}
+                      {pageId === 'register' && (
+                        <section className="bg-crimson-damask flex-1 py-12 text-[#FAF1DC]">
+                          <div className="site-container text-center">
+                            <h2 className="font-blackletter text-[38px] leading-tight text-[#F4E3B4]">
+                              Register Online
+                            </h2>
+                            <GoldDiamondDivider />
+                            <div className="mx-auto mt-6 max-w-md rounded-[8px] border border-[#B59D6D] bg-[#EAE0C5] p-6 text-[#241914]">
+                              <p className="font-royal-serif text-[20px] font-bold text-[#7A1620]">
+                                Official Delegate Pass
+                              </p>
+                              <p className="mt-2 text-[14px] text-[#4E3D2F]">
+                                Complete your team or solo registration and receive your printable pass instantly.
+                              </p>
+                            </div>
+                          </div>
+                        </section>
+                      )}
+                    </div>
+                    <Footer topColor={cardTopColor} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         {/* Mobile-Only Floating Pill Dock (< 768px; slides with the app card) */}
         <MobileDock
           activePage={mobileMenuOpen ? displayedView : currentView}
           onRegisterClick={goToRegister}
           onPreviewChange={handleDockPreviewChange}
+          onSwitchStart={handleDockSwitchStart}
+          onSwitchMove={handleDockSwitchMove}
+          onSwitchEnd={handleDockSwitchEnd}
+          onTabTap={handleMobileTabTap}
         />
       </div>
 

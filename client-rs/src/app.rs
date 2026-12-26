@@ -159,6 +159,17 @@ pub fn App() -> impl IntoView {
     let dock_saved_scroll_y = StoredValue::new(Option::<f64>::None);
     let close_gen = RwSignal::new(0u32);
     let preview_page = RwSignal::new(Option::<&'static str>::None);
+    let deck_active = RwSignal::new(false);
+    let deck_phase_settling = RwSignal::new(false);
+    let deck_base_idx = RwSignal::new(0usize);
+    let deck_start_idx = RwSignal::new(0usize);
+    let deck_target_idx = RwSignal::new(0usize);
+    let deck_saved_scroll = RwSignal::new(0.0f64);
+    let deck_slot = StoredValue::new(0.0f64);
+    let deck_card_a_ref: NodeRef<html::Div> = NodeRef::new();
+    let deck_card_b_ref: NodeRef<html::Div> = NodeRef::new();
+    let deck_settle_gen = RwSignal::new(0u32);
+    let mobile_slide_dir = RwSignal::new(Option::<&'static str>::None);
     let drawer_drag_highlight = RwSignal::new(Option::<usize>::None);
     let drawer_track_ref: NodeRef<html::Nav> = NodeRef::new();
     let drawer_capsule_ref: NodeRef<html::Div> = NodeRef::new();
@@ -454,6 +465,146 @@ pub fn App() -> impl IntoView {
             }
         }
     });
+    let apply_deck_card_el = move |el_opt: Option<web_sys::HtmlDivElement>, idx: usize, slot: f64, settling_target: Option<usize>| {
+        let Some(el) = el_opt else { return };
+        let style = web_sys::HtmlElement::style(&el);
+        match settling_target {
+            None => {
+                let delta = idx as f64 - slot;
+                let _ = style.set_property("transition", "none");
+                let _ = style.set_property("border-radius", "24px");
+                let _ = style.set_property(
+                    "transform",
+                    &format!(
+                        "translate3d(calc({}% + {}px), -14px, 0) scale(0.885)",
+                        delta * 100.0,
+                        delta * 20.0
+                    ),
+                );
+            }
+            Some(target) => {
+                let delta = idx as f64 - target as f64;
+                let is_target = idx == target;
+                let radius = if is_target { "0px" } else { "24px" };
+                let scale = if is_target { "1" } else { "0.92" };
+                let _ = style.set_property(
+                    "transition",
+                    "transform 320ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 280ms cubic-bezier(0.22, 1, 0.36, 1)",
+                );
+                let _ = style.set_property("border-radius", radius);
+                let _ = style.set_property(
+                    "transform",
+                    &format!(
+                        "translate3d(calc({}% + {}px), 0px, 0) scale({scale})",
+                        delta * 100.0,
+                        delta * 20.0
+                    ),
+                );
+            }
+        }
+    };
+
+    let apply_deck_transforms = move |slot: f64, settling_target: Option<usize>| {
+        let base = deck_base_idx.get_untracked();
+        let next = (base + 1).min(5);
+        apply_deck_card_el(deck_card_a_ref.get_untracked(), base, slot, settling_target);
+        if next != base {
+            apply_deck_card_el(deck_card_b_ref.get_untracked(), next, slot, settling_target);
+        }
+    };
+
+    let on_dock_switch_start = Callback::new(move |start_slot: f64| {
+        deck_settle_gen.update(|g| *g = g.wrapping_add(1));
+        let clamped = start_slot.clamp(0.0, 5.0);
+        let base = (clamped.floor() as usize).min(4);
+        let cur = current_page.get_untracked();
+        let start_idx = MOBILE_DRAWER_ITEMS
+            .iter()
+            .position(|(id, _)| *id == cur)
+            .unwrap_or(0);
+        let y = web_sys::window()
+            .and_then(|w| w.scroll_y().ok())
+            .unwrap_or(0.0);
+        deck_slot.set_value(clamped);
+        mobile_slide_dir.set(None);
+        deck_saved_scroll.set(y);
+        deck_start_idx.set(start_idx);
+        deck_target_idx.set(start_idx);
+        deck_base_idx.set(base);
+        deck_phase_settling.set(false);
+        deck_active.set(true);
+        request_animation_frame(move || {
+            apply_deck_transforms(clamped, None);
+        });
+    });
+
+    let on_dock_switch_move = Callback::new(move |slot: f64| {
+        let clamped = slot.clamp(0.0, 5.0);
+        deck_slot.set_value(clamped);
+        let next_base = (clamped.floor() as usize).min(4);
+        if deck_base_idx.get_untracked() != next_base {
+            deck_base_idx.set(next_base);
+            request_animation_frame(move || {
+                apply_deck_transforms(deck_slot.get_value(), None);
+            });
+        } else {
+            apply_deck_transforms(clamped, None);
+        }
+    });
+
+    let on_dock_switch_end = Callback::new(move |(target_idx, commit): (usize, bool)| {
+        let clamped = target_idx.min(5);
+        let target_id = MOBILE_DRAWER_ITEMS.get(clamped).map(|(id, _)| *id);
+        let will_change = commit && target_id.is_some_and(|id| current_page.get_untracked() != id);
+        let resolved_target = if will_change {
+            clamped
+        } else {
+            deck_start_idx.get_untracked()
+        };
+        let cur_base = deck_base_idx.get_untracked();
+        if resolved_target < cur_base || resolved_target > cur_base + 1 {
+            deck_base_idx.set(resolved_target.min(4));
+        }
+        deck_target_idx.set(resolved_target);
+        deck_phase_settling.set(true);
+        request_animation_frame(move || {
+            apply_deck_transforms(deck_slot.get_value(), Some(resolved_target));
+        });
+        let my_gen = deck_settle_gen.get_untracked().wrapping_add(1);
+        deck_settle_gen.set(my_gen);
+        let saved_y = deck_saved_scroll.get_untracked();
+        set_timeout(
+            move || {
+                if deck_settle_gen.get_untracked() != my_gen {
+                    return;
+                }
+                if will_change {
+                    if let Some(id) = target_id {
+                        mobile_slide_dir.set(Some("settled"));
+                        navigate_to_page(id);
+                    }
+                } else if let Some(win) = web_sys::window() {
+                    win.scroll_to_with_x_and_y(0.0, saved_y);
+                }
+                deck_active.set(false);
+                deck_phase_settling.set(false);
+            },
+            Duration::from_millis(320),
+        );
+    });
+
+    let on_mobile_tab_tap = Callback::new(move |target_id: &'static str| {
+        let cur = current_page.get_untracked();
+        let from_idx = MOBILE_DRAWER_ITEMS.iter().position(|(id, _)| *id == cur).unwrap_or(0);
+        let to_idx = MOBILE_DRAWER_ITEMS.iter().position(|(id, _)| *id == target_id);
+        let Some(to_idx) = to_idx else { return };
+        if target_id == cur {
+            return;
+        }
+        mobile_slide_dir.set(Some(if to_idx > from_idx { "right" } else { "left" }));
+        navigate_to_page(target_id);
+    });
+
     let mobile_menu_sig: Signal<bool> = mobile_menu_open.read_only().into();
 
     let drawer_active_index = move || {
@@ -1289,7 +1440,13 @@ pub fn App() -> impl IntoView {
                 </Show>
 
                 <div
-                    class="flex min-h-screen flex-1 flex-col"
+                    class=move || {
+                        if deck_active.get() {
+                            "flex min-h-screen flex-1 flex-col invisible"
+                        } else {
+                            "flex min-h-screen flex-1 flex-col"
+                        }
+                    }
                     style=move || {
                         if mobile_menu_locked.get() {
                             let is_other = mobile_menu_open.get()
@@ -1311,7 +1468,16 @@ pub fn App() -> impl IntoView {
                     {move || {
                         let page = displayed_page_sig.get();
                         let is_preview = preview_page.get().is_some();
-                        let enter_cls = if is_preview { "flex-1 flex flex-col" } else { "mt-page-enter flex-1 flex flex-col" };
+                        let dir = mobile_slide_dir.get();
+                        let enter_cls = if is_preview || dir == Some("settled") {
+                            "flex-1 flex flex-col"
+                        } else if dir == Some("right") {
+                            "mt-switch-from-right md:mt-page-enter flex-1 flex flex-col"
+                        } else if dir == Some("left") {
+                            "mt-switch-from-left md:mt-page-enter flex-1 flex flex-col"
+                        } else {
+                            "mt-page-enter flex-1 flex flex-col"
+                        };
                         let body = match page.as_str() {
                             "events" => render_events().into_any(),
                             "about" => render_about().into_any(),
@@ -1343,11 +1509,168 @@ pub fn App() -> impl IntoView {
                 }}
                 </div>
 
+                // iPhone-Style Mobile App Switcher Deck (mounted only while sliding MobileDock)
+                <Show when=move || deck_active.get()>
+                    <div class="mt-app-deck md:hidden" aria-hidden="true">
+                        {move || {
+                            let base = deck_base_idx.get();
+                            let next = (base + 1).min(5);
+                            let start_idx = deck_start_idx.get();
+                            let saved_y = deck_saved_scroll.get();
+                            let noop_toggle = Callback::new(|_: ()| {});
+                            let noop_reg = Callback::new(|_: ()| {});
+
+                            let render_card_body = move |page_id: &'static str| {
+                                match page_id {
+                                    "home" => view! {
+                                        <Hero on_register_click=noop_reg />
+                                        <section class="bg-parchment-textured flex-1 py-12 text-[#241914]">
+                                            <div class="site-container">
+                                                <div class="mx-auto max-w-2xl text-center">
+                                                    <h2 class="font-blackletter text-[34px] leading-tight text-[#7A1620]">
+                                                        "Explore the Conclave"
+                                                    </h2>
+                                                    <GoldDiamondDivider />
+                                                </div>
+                                                <div class="mt-8 grid grid-cols-1 gap-4">
+                                                    <div class="rounded-[8px] border border-[#B5A074] bg-[#F1E6CE] p-1.5">
+                                                        <div class="rounded-[6px] border border-[#D4C39D] bg-[#FAF4E6] p-5">
+                                                            <h3 class="font-royal-serif text-[22px] font-bold text-[#241914]">"Events"</h3>
+                                                            <p class="mt-1 text-[14px] text-[#5C4B3B]">"Browse categories, rules, and event venues."</p>
+                                                        </div>
+                                                    </div>
+                                                    <div class="rounded-[8px] border border-[#B5A074] bg-[#F1E6CE] p-1.5">
+                                                        <div class="rounded-[6px] border border-[#D4C39D] bg-[#FAF4E6] p-5">
+                                                            <h3 class="font-royal-serif text-[22px] font-bold text-[#241914]">"About & Schedule"</h3>
+                                                            <p class="mt-1 text-[14px] text-[#5C4B3B]">"Learn about KASC and the three-day conclave schedule."</p>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </section>
+                                    }.into_any(),
+                                    "events" => view! {
+                                        <section class="bg-parchment-textured flex-1 py-12 text-[#241914]">
+                                            <div class="site-container">
+                                                <div class="mx-auto max-w-2xl text-center">
+                                                    <h2 class="font-blackletter text-[38px] leading-tight text-[#7A1620]">"The Competitions"</h2>
+                                                    <GoldDiamondDivider />
+                                                    <p class="font-royal-serif mt-2 text-[17px] text-[#4E3D2F]">"Choose a track or browse every announced event."</p>
+                                                </div>
+                                                <div class="mt-8 grid grid-cols-2 gap-3.5">
+                                                    {banners.iter().copied().map(|(_, title, is_crimson)| {
+                                                        let bg = if is_crimson { "bg-[#7E1721]" } else { "bg-[#1B2D59]" };
+                                                        view! {
+                                                            <div class=format!("heraldic-pennant relative flex min-h-[164px] flex-col items-center justify-center px-3 pt-5 pb-8 text-center {bg}")>
+                                                                <div class="heraldic-pennant pointer-events-none absolute inset-1.5 border border-[#C9A24A]/65" />
+                                                                <span class="font-royal-serif relative z-10 text-[15px] font-semibold leading-snug text-[#FAF0D7]">{title}</span>
+                                                            </div>
+                                                        }
+                                                    }).collect_view()}
+                                                </div>
+                                            </div>
+                                        </section>
+                                    }.into_any(),
+                                    "about" => view! {
+                                        <section class="bg-royal-night flex-1 py-12 text-[#F5EEDB]">
+                                            <div class="site-container">
+                                                <div class="mx-auto max-w-2xl text-center">
+                                                    <h2 class="font-blackletter text-[38px] leading-tight text-[#E4C26B]">"About Midas Touch"</h2>
+                                                    <GoldDiamondDivider />
+                                                    <p class="font-royal-serif mt-3 text-[17px] leading-relaxed text-[#E9E2CE]">
+                                                        "Hosted by the PG Department of English, Kongunadu Arts and Science College (Autonomous), Coimbatore in March 2027."
+                                                    </p>
+                                                </div>
+                                                <div class="mt-8 grid grid-cols-1 gap-4">
+                                                    {schedule_days.iter().copied().map(|(num, _day, title, detail, venue)| view! {
+                                                        <div class="rounded-[8px] border border-[#C9A24A]/40 bg-[#121D3A] p-5">
+                                                            <p class="font-royal-serif text-[13px] font-semibold uppercase tracking-[0.14em] text-[#E4C26B]">{format!("Day {num} · {venue}")}</p>
+                                                            <h3 class="font-royal-serif mt-1 text-[21px] font-bold text-[#FAF1DC]">{title}</h3>
+                                                            <p class="mt-1 text-[14px] text-[#CBD2E4]">{detail}</p>
+                                                        </div>
+                                                    }).collect_view()}
+                                                </div>
+                                            </div>
+                                        </section>
+                                    }.into_any(),
+                                    "gallery" => view! { <GallerySection /> }.into_any(),
+                                    "contact" => view! {
+                                        <section class="bg-parchment-textured flex-1 py-12 text-[#241914]">
+                                            <div class="site-container text-center">
+                                                <h2 class="font-blackletter text-[38px] leading-tight text-[#7A1620]">"Contact & Venue"</h2>
+                                                <GoldDiamondDivider />
+                                                <p class="font-royal-serif mt-3 text-[17px] text-[#4E3D2F]">
+                                                    "Kongunadu Arts and Science College (Autonomous), G.N. Mills Post, Coimbatore – 641029."
+                                                </p>
+                                            </div>
+                                        </section>
+                                    }.into_any(),
+                                    _ => view! {
+                                        <section class="bg-crimson-damask flex-1 py-12 text-[#FAF1DC]">
+                                            <div class="site-container text-center">
+                                                <h2 class="font-blackletter text-[38px] leading-tight text-[#F4E3B4]">"Register Online"</h2>
+                                                <GoldDiamondDivider />
+                                                <div class="mx-auto mt-6 max-w-md rounded-[8px] border border-[#B59D6D] bg-[#EAE0C5] p-6 text-[#241914]">
+                                                    <p class="font-royal-serif text-[20px] font-bold text-[#7A1620]">"Official Delegate Pass"</p>
+                                                    <p class="mt-2 text-[14px] text-[#4E3D2F]">"Complete your team or solo registration and receive your printable pass instantly."</p>
+                                                </div>
+                                            </div>
+                                        </section>
+                                    }.into_any(),
+                                }
+                            };
+
+                            let card_a_id = MOBILE_DRAWER_ITEMS[base].0;
+                            let card_a_top = match card_a_id { "about" => "#121C38", "register" => "#3A0A10", _ => "#E8DAC0" };
+                            let card_a_style = if base == start_idx && saved_y > 0.0 {
+                                format!("transform: translateY(-{saved_y}px);")
+                            } else {
+                                String::new()
+                            };
+
+                            let card_b_id = MOBILE_DRAWER_ITEMS[next].0;
+                            let card_b_top = match card_b_id { "about" => "#121C38", "register" => "#3A0A10", _ => "#E8DAC0" };
+                            let card_b_style = if next == start_idx && saved_y > 0.0 {
+                                format!("transform: translateY(-{saved_y}px);")
+                            } else {
+                                String::new()
+                            };
+
+                            let menu_closed: Signal<bool> = Signal::derive(|| false);
+
+                            view! {
+                                <div node_ref=deck_card_a_ref class="mt-app-deck-card">
+                                    <div class="flex min-h-screen flex-col" style=card_a_style>
+                                        <InstitutionalHeader />
+                                        <Navbar mobile_menu_open=menu_closed on_toggle_mobile_menu=noop_toggle />
+                                        <div class="flex flex-1 flex-col">{render_card_body(card_a_id)}</div>
+                                        <Footer top_color=card_a_top />
+                                    </div>
+                                </div>
+                                {(next != base).then(|| view! {
+                                    <div node_ref=deck_card_b_ref class="mt-app-deck-card">
+                                        <div class="flex min-h-screen flex-col" style=card_b_style>
+                                            <InstitutionalHeader />
+                                            <Navbar mobile_menu_open=menu_closed on_toggle_mobile_menu=noop_toggle />
+                                            <div class="flex flex-1 flex-col">{render_card_body(card_b_id)}</div>
+                                            <Footer top_color=card_b_top />
+                                        </div>
+                                    </div>
+                                })}
+                            }
+                        }}
+                    </div>
+                </Show>
+
                 // Mobile-Only Floating Pill Dock (< 768px; slides with the app card)
                 <MobileDock
                     active_page=mobile_dock_page_sig
                     on_register_click=go_to_register
                     on_preview_change=on_dock_preview_change
+                    on_switch_start=on_dock_switch_start
+                    on_switch_move=on_dock_switch_move
+                    on_switch_end=on_dock_switch_end
+                    on_tab_tap=on_mobile_tab_tap
                 />
             </div>
 

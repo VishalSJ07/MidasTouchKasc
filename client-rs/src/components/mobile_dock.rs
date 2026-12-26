@@ -71,6 +71,10 @@ pub fn MobileDock(
     active_page: Signal<String>,
     on_register_click: Callback<()>,
     #[prop(optional)] on_preview_change: Option<Callback<(Option<&'static str>, bool)>>,
+    #[prop(optional)] on_switch_start: Option<Callback<f64>>,
+    #[prop(optional)] on_switch_move: Option<Callback<f64>>,
+    #[prop(optional)] on_switch_end: Option<Callback<(usize, bool)>>,
+    #[prop(optional)] on_tab_tap: Option<Callback<&'static str>>,
 ) -> impl IntoView {
     let track_ref: NodeRef<html::Div> = NodeRef::new();
     let capsule_ref: NodeRef<html::Span> = NodeRef::new();
@@ -96,6 +100,10 @@ pub fn MobileDock(
             return;
         };
         if active_page.get_untracked() == id {
+            return;
+        }
+        if let Some(cb) = on_tab_tap {
+            cb.run(id);
             return;
         }
         if id == "register" {
@@ -140,18 +148,30 @@ pub fn MobileDock(
             }
             let init_idx = drag_last_idx.get_value().clamp(0, 5) as usize;
             drag_highlight.set(Some(init_idx));
+            if let Some(cb) = on_switch_start {
+                let cur = active_page.get_untracked();
+                let start_slot = DOCK_ITEMS
+                    .iter()
+                    .position(|(id, _, _)| *id == cur)
+                    .map(|i| i as f64)
+                    .unwrap_or_else(|| drag_last_slot.get_value());
+                cb.run(start_slot);
+            }
         }
         let next = slot_from_client_x(track_ref, ev.client_x());
         let next_idx = next.round().clamp(0.0, LAST_INDEX) as usize;
         drag_last_slot.set_value(next);
 
-        // Coalesce transform writes onto native display vsync (60/90/120/144Hz)
         if !raf_pending.get_value() {
             raf_pending.set_value(true);
             request_animation_frame(move || {
                 raf_pending.set_value(false);
                 if drag_active.get_value() && drag_moved.get_value() {
-                    apply_capsule_transform(capsule_ref, drag_last_slot.get_value(), true);
+                    let s = drag_last_slot.get_value();
+                    apply_capsule_transform(capsule_ref, s, true);
+                    if let Some(cb) = on_switch_move {
+                        cb.run(s);
+                    }
                 }
             });
         }
@@ -159,9 +179,11 @@ pub fn MobileDock(
         if drag_last_idx.get_value() != next_idx as i32 {
             drag_last_idx.set_value(next_idx as i32);
             drag_highlight.set(Some(next_idx));
-            if let Some(cb) = on_preview_change {
-                if let Some((id, _, _)) = DOCK_ITEMS.get(next_idx).copied() {
-                    cb.run((Some(id), false));
+            if on_switch_move.is_none() {
+                if let Some(cb) = on_preview_change {
+                    if let Some((id, _, _)) = DOCK_ITEMS.get(next_idx).copied() {
+                        cb.run((Some(id), false));
+                    }
                 }
             }
         }
@@ -197,11 +219,15 @@ pub fn MobileDock(
             };
             apply_capsule_transform(capsule_ref, rest_idx as f64, false);
             drag_highlight.set(None);
-            if let Some(cb) = on_preview_change {
-                cb.run((None, !will_navigate));
-            }
-            if will_navigate {
-                navigate_to_index(target_idx);
+            if let Some(cb) = on_switch_end {
+                cb.run((rest_idx, commit));
+            } else {
+                if let Some(cb) = on_preview_change {
+                    cb.run((None, !will_navigate));
+                }
+                if will_navigate {
+                    navigate_to_index(target_idx);
+                }
             }
         } else {
             drag_highlight.set(None);
@@ -268,6 +294,13 @@ pub fn MobileDock(
                                     ev.prevent_default();
                                     ev.stop_propagation();
                                     suppress_click.set_value(false);
+                                    return;
+                                }
+                                if let Some(cb) = on_tab_tap {
+                                    if active_page.get_untracked() != id {
+                                        ev.prevent_default();
+                                        cb.run(id);
+                                    }
                                 }
                             };
                             let on_reg_click = move |ev: MouseEvent| {
@@ -276,6 +309,12 @@ pub fn MobileDock(
                                     ev.stop_propagation();
                                     suppress_click.set_value(false);
                                     return;
+                                }
+                                if let Some(cb) = on_tab_tap {
+                                    if active_page.get_untracked() != "register" {
+                                        cb.run("register");
+                                        return;
+                                    }
                                 }
                                 on_register_click.run(());
                             };

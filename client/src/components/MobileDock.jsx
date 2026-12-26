@@ -24,7 +24,15 @@ const REGISTER_IDLE_STYLE = {
     'inset 0 1px 0 rgba(255,250,234,0.75), 0 1px 2px rgba(74,48,18,0.18)',
 };
 
-export default function MobileDock({ activePage = 'home', onRegisterClick, onPreviewChange }) {
+export default function MobileDock({
+  activePage = 'home',
+  onRegisterClick,
+  onPreviewChange,
+  onSwitchStart,
+  onSwitchMove,
+  onSwitchEnd,
+  onTabTap,
+}) {
   const trackRef = useRef(null);
   const capsuleRef = useRef(null);
   const rafRef = useRef(null);
@@ -58,7 +66,7 @@ export default function MobileDock({ activePage = 'home', onRegisterClick, onPre
     if (!el) return;
     el.style.transition = dragging
       ? 'none'
-      : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease';
+      : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease';
     el.style.transform = `translate3d(${slot * 100}%, 0, 0) scale(${dragging ? 1.06 : 1})`;
   };
 
@@ -74,6 +82,10 @@ export default function MobileDock({ activePage = 'home', onRegisterClick, onPre
 
   const navigateToItem = (item) => {
     if (!item || item.id === activePage) return;
+    if (onTabTap) {
+      onTabTap(item.id);
+      return;
+    }
     if (item.id === 'register') {
       if (onRegisterClick) onRegisterClick();
       return;
@@ -114,18 +126,24 @@ export default function MobileDock({ activePage = 'home', onRegisterClick, onPre
         // Ignore capture errors on browsers that disallow capture for this pointer
       }
       setDragHighlightIndex(drag.lastIndex);
+      if (onSwitchStart) {
+        onSwitchStart(activeIndex >= 0 ? activeIndex : drag.lastSlot);
+      }
     }
 
     const nextSlot = slotFromClientX(e.clientX);
     const nextIndex = Math.max(0, Math.min(LAST_INDEX, Math.round(nextSlot)));
     drag.lastSlot = nextSlot;
 
-    // Coalesce capsule transform writes onto native display vsync (60/90/120/144Hz)
+    // Coalesce capsule + app-switcher card transforms onto native display vsync
     if (rafRef.current === null) {
       rafRef.current = window.requestAnimationFrame(() => {
         rafRef.current = null;
         if (dragStateRef.current.active && dragStateRef.current.moved) {
           applyCapsuleTransform(dragStateRef.current.lastSlot, true);
+          if (onSwitchMove) {
+            onSwitchMove(dragStateRef.current.lastSlot);
+          }
         }
       });
     }
@@ -133,7 +151,9 @@ export default function MobileDock({ activePage = 'home', onRegisterClick, onPre
     if (nextIndex !== drag.lastIndex) {
       drag.lastIndex = nextIndex;
       setDragHighlightIndex(nextIndex);
-      onPreviewChange?.(DOCK_ITEMS[nextIndex].id, false);
+      if (!onSwitchMove) {
+        onPreviewChange?.(DOCK_ITEMS[nextIndex].id, false);
+      }
     }
   };
 
@@ -174,7 +194,9 @@ export default function MobileDock({ activePage = 'home', onRegisterClick, onPre
       const willNavigate = shouldCommit && targetItem && targetItem.id !== activePage;
       applyCapsuleTransform(willNavigate ? targetIdx : Math.max(0, activeIndex), false);
       setDragHighlightIndex(null);
-      if (willNavigate) {
+      if (onSwitchEnd) {
+        onSwitchEnd(willNavigate ? targetIdx : Math.max(0, activeIndex), Boolean(shouldCommit));
+      } else if (willNavigate) {
         onPreviewChange?.(null, false);
         navigateToItem(targetItem);
       } else {
@@ -185,14 +207,19 @@ export default function MobileDock({ activePage = 'home', onRegisterClick, onPre
     }
   };
 
-  const handleItemClick = (e, isRegister) => {
+  const handleItemClick = (e, item) => {
     if (suppressClickRef.current) {
       e.preventDefault();
       e.stopPropagation();
       suppressClickRef.current = false;
       return;
     }
-    if (isRegister && onRegisterClick) {
+    if (onTabTap && item.id !== activePage) {
+      e.preventDefault();
+      onTabTap(item.id);
+      return;
+    }
+    if (item.id === 'register' && onRegisterClick) {
       onRegisterClick();
     }
   };
@@ -301,7 +328,7 @@ export default function MobileDock({ activePage = 'home', onRegisterClick, onPre
                 <button
                   key={id}
                   type="button"
-                  onClick={(e) => handleItemClick(e, true)}
+                  onClick={(e) => handleItemClick(e, { id, href })}
                   aria-label={label}
                   aria-current={isCurrent ? 'page' : undefined}
                   className={`${itemClasses} cursor-pointer`}
@@ -316,7 +343,7 @@ export default function MobileDock({ activePage = 'home', onRegisterClick, onPre
                 key={id}
                 href={href}
                 draggable={false}
-                onClick={(e) => handleItemClick(e, false)}
+                onClick={(e) => handleItemClick(e, { id, href })}
                 aria-label={label}
                 aria-current={isCurrent ? 'page' : undefined}
                 className={itemClasses}
