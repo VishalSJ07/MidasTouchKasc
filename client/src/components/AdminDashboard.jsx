@@ -1,61 +1,212 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   Search,
-  Filter,
   Download,
   Trash2,
   RefreshCw,
   Edit,
   Eye,
+  EyeOff,
   Lock,
   ArrowLeft,
   AlertCircle,
-  Sparkles,
-  ArrowUpDown,
-  ArrowUp,
-  ArrowDown,
   FileSpreadsheet,
-  Receipt,
-  CheckCircle2,
-  XCircle,
-  Clock,
+  Users,
+  Calendar,
+  Plus,
   X,
-  QrCode,
-  ShieldCheck,
+  ChevronDown,
+  ChevronUp,
+  Loader2,
+  AlertTriangle,
+  CheckCircle2,
+  MapPin,
+  Trophy,
+  Ticket,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import EditEventModal from './EditEventModal';
 import DelegatePassModal from './DelegatePassModal';
+import { formatTeamTypeLabel } from '../utils/eventSheetSchema';
 
-function PaymentStatusBadge({ status }) {
-  if (status === 'Verified') {
-    return (
-      <span className="inline-flex items-center gap-1 rounded-[4px] border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">
-        <CheckCircle2 className="h-3 w-3" />
-        Verified
-      </span>
-    );
-  }
-  if (status === 'Rejected') {
-    return (
-      <span className="inline-flex items-center gap-1 rounded-[4px] border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 text-[11px] font-semibold text-rose-300">
-        <XCircle className="h-3 w-3" />
-        Rejected
-      </span>
-    );
-  }
-  if (status === 'Pending Verification') {
-    return (
-      <span className="inline-flex items-center gap-1 rounded-[4px] border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
-        <Clock className="h-3 w-3" />
-        Pending
-      </span>
-    );
-  }
+function StatusBadge({ status = 'Open' }) {
+  const styles =
+    status === 'Full'
+      ? { wrap: 'border-[#7A1620]/30 bg-[#FCEEEF] text-[#7A1620]', dot: 'bg-[#9E1420]' }
+      : status === 'Filling fast'
+      ? { wrap: 'border-[#B86614]/35 bg-[#FEF3E1] text-[#8A4608]', dot: 'bg-[#C46E17]' }
+      : { wrap: 'border-[#2D6A4F]/30 bg-[#EAF5EE] text-[#22543D]', dot: 'bg-[#2D6A4F]' };
+
   return (
-    <span className="inline-flex items-center rounded-[4px] border border-[#27314D] bg-[#0B1020] px-2 py-0.5 text-[11px] font-medium text-[#7C859E]">
-      Not Recorded
+    <span
+      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11.5px] font-semibold ${styles.wrap}`}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${styles.dot}`} />
+      <span>{status}</span>
     </span>
+  );
+}
+
+function formatSyncTime(iso) {
+  if (!iso) return 'Not updated yet';
+  try {
+    return new Date(iso).toLocaleString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    });
+  } catch {
+    return '—';
+  }
+}
+
+function ConfirmModal({ config, busy, onCancel, onConfirm }) {
+  if (!config) return null;
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        onClick={busy ? undefined : onCancel}
+        className="fixed inset-0 bg-[#2E1C11]/60"
+      />
+      <motion.div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="confirm-modal-title"
+        initial={{ opacity: 0, scale: 0.96, y: 12 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.96, y: 8 }}
+        transition={{ duration: 0.18 }}
+        className="relative z-10 w-full max-w-md rounded-[14px] border border-[#DFCCB2] bg-[#FFFFFF] p-6 text-[#2E1C11] shadow-[0_24px_60px_rgba(46,28,17,0.3)]"
+      >
+        <div className="mb-4 flex items-start gap-3">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[#FCEEEF] text-[#7A1620]">
+            <AlertTriangle className="h-5 w-5" />
+          </div>
+          <div>
+            <h3
+              id="confirm-modal-title"
+              className="font-royal-serif text-[22px] font-bold leading-snug text-[#2E1C11]"
+            >
+              {config.title}
+            </h3>
+            <p className="mt-1 text-[14px] leading-relaxed text-[#5C3D2E]">{config.message}</p>
+          </div>
+        </div>
+
+        {config.warningNote && (
+          <div className="mb-5 rounded-[8px] border border-[#D4A017]/50 bg-[#FEF5D6] px-3.5 py-2.5 text-[13px] text-[#5E3E04]">
+            {config.warningNote}
+          </div>
+        )}
+
+        <div className="flex items-center justify-end gap-2.5">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onCancel}
+            className="ui-transition rounded-[8px] border border-[#D9C7AC] bg-[#FFFFFF] px-4 py-2 text-[14px] font-semibold text-[#5C3D2E] hover:border-[#5C3D2E] hover:text-[#2E1C11] disabled:opacity-50 cursor-pointer"
+          >
+            Keep it
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onConfirm}
+            className="ui-transition inline-flex items-center gap-1.5 rounded-[8px] bg-[#7A1620] px-4 py-2 text-[14px] font-semibold text-[#FFFFFF] hover:bg-[#961D29] disabled:opacity-60 cursor-pointer"
+          >
+            {busy ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>Removing...</span>
+              </>
+            ) : (
+              <>
+                <Trash2 className="h-4 w-4" />
+                <span>{config.confirmLabel || 'Delete'}</span>
+              </>
+            )}
+          </button>
+        </div>
+      </motion.div>
+    </div>
+  );
+}
+
+function ToastViewport({ toasts, onDismiss, onDownload }) {
+  return (
+    <div
+      aria-live="polite"
+      className="pointer-events-none fixed bottom-4 right-4 z-[70] flex w-[calc(100%-2rem)] max-w-sm flex-col gap-2 pb-[env(safe-area-inset-bottom)]"
+    >
+      <AnimatePresence>
+        {toasts.map((toast) => {
+          const isError = toast.type === 'error';
+          return (
+            <motion.div
+              key={toast.id}
+              layout
+              initial={{ opacity: 0, y: 16, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, x: 24, scale: 0.96 }}
+              transition={{ duration: 0.18 }}
+              className={`pointer-events-auto rounded-[10px] border p-3.5 shadow-[0_12px_30px_rgba(46,28,17,0.18)] ${
+                isError
+                  ? 'border-[#7A1620]/35 bg-[#FCEEEF] text-[#5B0F17]'
+                  : 'border-[#D9C7AC] bg-[#FFFFFF] text-[#2E1C11]'
+              }`}
+            >
+              <div className="flex items-start gap-2.5">
+                {isError ? (
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#9E1420]" />
+                ) : (
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#2D6A4F]" />
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13.5px] font-medium leading-snug">{toast.message}</p>
+                  {toast.actions && (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {toast.actions.excelUrl && (
+                        <button
+                          type="button"
+                          onClick={() => onDownload(toast.actions.excelUrl, toast.actions.excelFilename)}
+                          className="ui-transition inline-flex items-center gap-1 rounded-[6px] border border-[#D4A017]/60 bg-[#FEF5D6] px-2.5 py-1 text-[12px] font-semibold text-[#5E3E04] hover:bg-[#F4D160] cursor-pointer"
+                        >
+                          <FileSpreadsheet className="h-3 w-3" />
+                          <span>Download Excel</span>
+                        </button>
+                      )}
+                      {toast.actions.csvUrl && (
+                        <button
+                          type="button"
+                          onClick={() => onDownload(toast.actions.csvUrl, toast.actions.csvFilename)}
+                          className="ui-transition inline-flex items-center gap-1 rounded-[6px] border border-[#D9C7AC] bg-[#FAF6EF] px-2.5 py-1 text-[12px] font-semibold text-[#5C3D2E] hover:border-[#7A1620] hover:text-[#7A1620] cursor-pointer"
+                        >
+                          <Download className="h-3 w-3" />
+                          <span>CSV</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onDismiss(toast.id)}
+                  aria-label="Dismiss"
+                  className="text-[#7A5A46] hover:text-[#7A1620] cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </motion.div>
+          );
+        })}
+      </AnimatePresence>
+    </div>
   );
 }
 
@@ -67,69 +218,72 @@ export default function AdminDashboard({ onBackToSite }) {
   const [checkingSession, setCheckingSession] = useState(true);
   const [signingIn, setSigningIn] = useState(false);
   const [passcode, setPasscode] = useState('');
+  const [showPasscode, setShowPasscode] = useState(false);
   const [authError, setAuthError] = useState('');
 
+  const [activeTab, setActiveTab] = useState('events');
   const [stats, setStats] = useState(null);
   const [registrations, setRegistrations] = useState([]);
   const [events, setEvents] = useState([]);
+  const [exportSheets, setExportSheets] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
+
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedEventFilter, setSelectedEventFilter] = useState('all');
-
-  // Sorting state (Admin Dashboard only)
-  const [sortBy, setSortBy] = useState('registeredAt');
-  const [sortOrder, setSortOrder] = useState('desc');
+  const [sortOption, setSortOption] = useState('newest');
+  const [expandedSheetId, setExpandedSheetId] = useState(null);
 
   const [editingEvent, setEditingEvent] = useState(null);
   const [viewingPass, setViewingPass] = useState(null);
-  const [inspectingPayment, setInspectingPayment] = useState(null);
-  const [updatingPayment, setUpdatingPayment] = useState(false);
+  const [confirmState, setConfirmState] = useState(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const [downloadingKey, setDownloadingKey] = useState('');
+  const [toasts, setToasts] = useState([]);
 
-  const [paymentSettingsOpen, setPaymentSettingsOpen] = useState(false);
-  const [paymentConfigForm, setPaymentConfigForm] = useState({
-    upiId: '',
-    qrCodeUrl: '',
-    qrCodeDataUrl: '',
-    clearQr: false,
-    feePerMember: 100,
-  });
-  const [savingPaymentConfig, setSavingPaymentConfig] = useState(false);
-  const [paymentConfigNotice, setPaymentConfigNotice] = useState('');
+  const pushToast = useCallback((message, type = 'success', actions = null) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => [...prev.slice(-2), { id, message, type, actions }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, actions ? 6500 : 3800);
+  }, []);
 
-  const getAdminHeaders = (extra = {}) => {
-    const headers = { ...extra };
-    const token = adminToken || sessionStorage.getItem('midas_admin_token') || '';
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
-    return headers;
-  };
+  const dismissToast = useCallback((id) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
 
-  const adminFetch = async (url, options = {}) => {
-    const res = await fetch(url, {
-      ...options,
-      credentials: 'include',
-      headers: getAdminHeaders(options.headers || {}),
-    });
-    if (res.status === 401) {
-      sessionStorage.removeItem('midas_admin_token');
-      sessionStorage.removeItem('midas_admin_auth');
-      setAdminToken('');
-      setIsAuthenticated(false);
-      setAuthError('Session expired. Please sign in with the administrator passcode.');
-    }
-    return res;
-  };
+  const adminFetch = useCallback(
+    async (url, options = {}) => {
+      const headers = { ...(options.headers || {}) };
+      const token = adminToken || sessionStorage.getItem('midas_admin_token') || '';
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+      const res = await fetch(url, {
+        ...options,
+        credentials: 'include',
+        headers,
+      });
+      if (res.status === 401) {
+        sessionStorage.removeItem('midas_admin_token');
+        sessionStorage.removeItem('midas_admin_auth');
+        setAdminToken('');
+        setIsAuthenticated(false);
+        setAuthError('Session expired. Please sign in again.');
+      }
+      return res;
+    },
+    [adminToken]
+  );
 
+  // Check existing session on mount
   useEffect(() => {
     let cancelled = false;
     sessionStorage.removeItem('midas_admin_auth');
     const savedToken = sessionStorage.getItem('midas_admin_token') || '';
     const headers = savedToken ? { Authorization: `Bearer ${savedToken}` } : {};
-    fetch('/api/admin/session', {
-      credentials: 'include',
-      headers,
-    })
+    fetch('/api/admin/session', { credentials: 'include', headers })
       .then((res) => res.json().then((data) => ({ ok: res.ok, data })))
       .then(({ ok, data }) => {
         if (!cancelled && ok && data?.authenticated) {
@@ -151,65 +305,60 @@ export default function AdminDashboard({ onBackToSite }) {
     };
   }, []);
 
-  const openPaymentSettings = async () => {
-    setPaymentConfigNotice('');
-    setPaymentSettingsOpen(true);
-    try {
-      const res = await fetch('/api/payment-config');
-      const data = await res.json();
-      if (data?.success && data.config) {
-        setPaymentConfigForm({
-          upiId: data.config.upiId || '',
-          qrCodeUrl: data.config.qrCodeUrl || '',
-          qrCodeDataUrl: '',
-          clearQr: false,
-          feePerMember: Number(data.config.feePerMember) || 100,
-        });
-      }
-    } catch {
-      // keep existing state
-    }
-  };
+  // Load dashboard data whenever auth, filter, search, or manual refresh changes
+  useEffect(() => {
+    if (!isAuthenticated) return undefined;
+    let cancelled = false;
 
-  const handleSavePaymentConfig = async (e) => {
-    e.preventDefault();
-    setSavingPaymentConfig(true);
-    setPaymentConfigNotice('');
-    try {
-      const res = await adminFetch('/api/payment-config', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          upiId: paymentConfigForm.upiId.trim(),
-          qrCodeDataUrl: paymentConfigForm.qrCodeDataUrl || undefined,
-          clearQr: paymentConfigForm.clearQr,
-          feePerMember: Number(paymentConfigForm.feePerMember) || 100,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.message || 'Failed to save payment settings');
+    const load = async () => {
+      try {
+        const [statsRes, regsRes, eventsRes, sheetsRes] = await Promise.all([
+          adminFetch('/api/stats'),
+          adminFetch(
+            `/api/registrations?eventId=${encodeURIComponent(selectedEventFilter)}&search=${encodeURIComponent(searchQuery)}`
+          ),
+          fetch('/api/events'),
+          adminFetch('/api/exports/index'),
+        ]);
+
+        const [statsData, regsData, eventsData, sheetsData] = await Promise.all([
+          statsRes.json(),
+          regsRes.json(),
+          eventsRes.json(),
+          sheetsRes.json().catch(() => ({ success: false })),
+        ]);
+
+        if (cancelled) return;
+        if (statsData.success) setStats(statsData.stats);
+        if (regsData.success) setRegistrations(regsData.registrations);
+        if (eventsData.success) setEvents(eventsData.events);
+        if (sheetsData.success) setExportSheets(sheetsData.sheets);
+      } catch (err) {
+        if (!cancelled) {
+          console.error('Failed to load admin data:', err);
+          pushToast('Could not load data. Check your connection.', 'error');
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
       }
-      setPaymentConfigForm({
-        upiId: data.config.upiId || '',
-        qrCodeUrl: data.config.qrCodeUrl || '',
-        qrCodeDataUrl: '',
-        clearQr: false,
-        feePerMember: Number(data.config.feePerMember) || 100,
-      });
-      setPaymentConfigNotice('Payment settings saved.');
-    } catch (err) {
-      setPaymentConfigNotice(err.message || 'Could not save payment settings');
-    } finally {
-      setSavingPaymentConfig(false);
-    }
-  };
+    };
+
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, adminFetch, selectedEventFilter, searchQuery, refreshTick, pushToast]);
+
+  const triggerRefresh = useCallback(() => {
+    setLoading(true);
+    setRefreshTick((t) => t + 1);
+  }, []);
 
   const handleLogin = async (e) => {
     e.preventDefault();
     setAuthError('');
     if (!passcode.trim()) {
-      setAuthError('Please enter the administrator passcode.');
+      setAuthError('Please enter your passcode.');
       return;
     }
 
@@ -223,7 +372,7 @@ export default function AdminDashboard({ onBackToSite }) {
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        setAuthError(data.message || 'Invalid administrator passcode.');
+        setAuthError(data.message || 'Wrong passcode. Please try again.');
         return;
       }
       if (data.token) {
@@ -233,7 +382,7 @@ export default function AdminDashboard({ onBackToSite }) {
       setPasscode('');
       setIsAuthenticated(true);
     } catch {
-      setAuthError('Unable to verify passcode. Please check the server connection.');
+      setAuthError('Cannot reach the server. Please try again.');
     } finally {
       setSigningIn(false);
     }
@@ -251,93 +400,70 @@ export default function AdminDashboard({ onBackToSite }) {
     setIsAuthenticated(false);
   };
 
-  const fetchDashboardData = async () => {
-    setLoading(true);
-    try {
-      const [statsRes, regsRes, eventsRes] = await Promise.all([
-        adminFetch('/api/stats'),
-        adminFetch(`/api/registrations?eventId=${selectedEventFilter}&search=${encodeURIComponent(searchQuery)}`),
-        fetch('/api/events'),
-      ]);
-
-      const [statsData, regsData, eventsData] = await Promise.all([
-        statsRes.json(),
-        regsRes.json(),
-        eventsRes.json(),
-      ]);
-
-      if (statsData.success) setStats(statsData.stats);
-      if (regsData.success) setRegistrations(regsData.registrations);
-      if (eventsData.success) setEvents(eventsData.events);
-    } catch (err) {
-      console.error('Failed to load admin data:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    if (isAuthenticated) {
-      fetchDashboardData();
-    }
-  }, [isAuthenticated, selectedEventFilter, searchQuery]);
-
   const sortedRegistrations = useMemo(() => {
     const list = [...registrations];
     list.sort((a, b) => {
-      let comparison = 0;
-      if (sortBy === 'fullName') {
-        comparison = (a.fullName || '').localeCompare(b.fullName || '');
-      } else if (sortBy === 'college') {
-        comparison = (a.college || '').localeCompare(b.college || '');
-      } else if (sortBy === 'ticketId') {
-        comparison = (a.ticketId || '').localeCompare(b.ticketId || '');
-      } else if (sortBy === 'eventsCount') {
-        comparison = (a.events?.length || 0) - (b.events?.length || 0);
-      } else {
-        comparison = new Date(a.registeredAt || 0).getTime() - new Date(b.registeredAt || 0).getTime();
+      if (sortOption === 'name') {
+        return (a.fullName || '').localeCompare(b.fullName || '');
       }
-      return sortOrder === 'asc' ? comparison : -comparison;
+      if (sortOption === 'college') {
+        return (a.college || a.department || '').localeCompare(b.college || b.department || '');
+      }
+      if (sortOption === 'ticketId') {
+        return (a.ticketId || '').localeCompare(b.ticketId || '');
+      }
+      if (sortOption === 'oldest') {
+        return new Date(a.registeredAt || 0).getTime() - new Date(b.registeredAt || 0).getTime();
+      }
+      return new Date(b.registeredAt || 0).getTime() - new Date(a.registeredAt || 0).getTime();
     });
     return list;
-  }, [registrations, sortBy, sortOrder]);
+  }, [registrations, sortOption]);
 
-  const handleColumnSort = (field) => {
-    if (sortBy === field) {
-      setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-    } else {
-      setSortBy(field);
-      setSortOrder(field === 'registeredAt' ? 'desc' : 'asc');
-    }
-  };
+  const sheetMap = useMemo(
+    () => Object.fromEntries(exportSheets.map((s) => [s.eventId, s])),
+    [exportSheets]
+  );
 
-  const renderSortIcon = (field) => {
-    if (sortBy !== field) return <ArrowUpDown className="h-3.5 w-3.5 opacity-45" />;
-    return sortOrder === 'asc' ? (
-      <ArrowUp className="h-3.5 w-3.5 text-[#C9A24A]" />
-    ) : (
-      <ArrowDown className="h-3.5 w-3.5 text-[#C9A24A]" />
-    );
-  };
+  const activeFilterEvent = useMemo(
+    () => events.find((ev) => ev.id === selectedEventFilter) || null,
+    [events, selectedEventFilter]
+  );
 
-  const handleDeleteRegistration = async (id, name) => {
-    if (!window.confirm(`Cancel registration for ${name}?`)) return;
-
-    try {
-      const res = await adminFetch(`/api/registrations/${id}`, { method: 'DELETE' });
-      const data = await res.json();
-      if (data.success) {
-        fetchDashboardData();
-      } else {
-        alert(data.message || 'Failed to delete registration');
+  const downloadFileFromUrl = useCallback(
+    async (url, fallbackFilename, loadingKey = url) => {
+      setDownloadingKey(loadingKey);
+      try {
+        const res = await adminFetch(url);
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          pushToast(errData.message || 'Could not download file.', 'error');
+          return;
+        }
+        const blob = await res.blob();
+        const disposition = res.headers.get('content-disposition') || '';
+        const match = disposition.match(/filename="([^"]+)"/i);
+        const filename = match?.[1] || fallbackFilename;
+        const objectUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = objectUrl;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(objectUrl);
+        pushToast(`Downloaded ${filename}`, 'success');
+      } catch (err) {
+        console.error('Export error:', err);
+        pushToast('Download failed. Please try again.', 'error');
+      } finally {
+        setDownloadingKey('');
       }
-    } catch (err) {
-      console.error('Delete error:', err);
-      alert('Error deleting registration');
-    }
-  };
+    },
+    [adminFetch, pushToast]
+  );
 
-  const buildExportUrl = (endpoint) => {
+  const buildFilteredExportUrl = (endpoint) => {
     const params = new URLSearchParams();
     if (selectedEventFilter && selectedEventFilter !== 'all') {
       params.set('eventId', selectedEventFilter);
@@ -349,213 +475,267 @@ export default function AdminDashboard({ onBackToSite }) {
     return qs ? `${endpoint}?${qs}` : endpoint;
   };
 
-  const downloadExportFile = async (endpoint, fallbackFilename) => {
+  const handleViewEventParticipants = (eventId) => {
+    setSelectedEventFilter(eventId);
+    setSearchQuery('');
+    setActiveTab('participants');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const requestDeleteRegistration = (reg) => {
+    setConfirmState({
+      kind: 'registration',
+      id: reg.id,
+      title: 'Cancel registration?',
+      message: `Remove ${reg.fullName} (${reg.ticketId})? Their seat will open back up.`,
+      confirmLabel: 'Remove',
+    });
+  };
+
+  const requestDeleteEvent = (ev) => {
+    const count = Number(ev.registeredCount) || 0;
+    setConfirmState({
+      kind: 'event',
+      id: ev.id,
+      title: `Delete "${ev.name}"?`,
+      message: 'This removes the event from the website and deletes its Excel/CSV files.',
+      warningNote:
+        count > 0
+          ? `${count} participant${count === 1 ? ' is' : 's are'} registered for this event. Their pass will stay saved.`
+          : null,
+      confirmLabel: 'Delete',
+    });
+  };
+
+  const handleConfirmAction = async () => {
+    if (!confirmState) return;
+    setConfirmBusy(true);
     try {
-      const res = await adminFetch(buildExportUrl(endpoint));
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        alert(errData.message || 'Failed to export report');
-        return;
-      }
-      const blob = await res.blob();
-      const disposition = res.headers.get('content-disposition') || '';
-      const match = disposition.match(/filename="([^"]+)"/i);
-      const filename = match?.[1] || fallbackFilename;
-      const objectUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = objectUrl;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(objectUrl);
-    } catch (err) {
-      console.error('Export error:', err);
-      alert('Failed to download report');
-    }
-  };
-
-  const handleExportCSV = () => {
-    downloadExportFile('/api/export', 'Midas-Touch-27-Registrations.csv');
-  };
-
-  const handleExportExcel = () => {
-    downloadExportFile('/api/export/excel', 'Midas-Touch-27-Report.xls');
-  };
-
-  const handleUpdatePaymentStatus = async (regId, nextStatus) => {
-    setUpdatingPayment(true);
-    try {
-      const res = await adminFetch(`/api/registrations/${regId}/payment`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ paymentStatus: nextStatus }),
-      });
+      const endpoint =
+        confirmState.kind === 'registration'
+          ? `/api/registrations/${confirmState.id}`
+          : `/api/events/${confirmState.id}`;
+      const res = await adminFetch(endpoint, { method: 'DELETE' });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        alert(data.message || 'Failed to update payment status');
+        pushToast(data.message || 'Could not complete action.', 'error');
         return;
       }
-      setInspectingPayment((prev) =>
-        prev && prev.id === regId ? { ...prev, paymentStatus: nextStatus } : prev
-      );
-      fetchDashboardData();
+      if (confirmState.kind === 'event') {
+        if (selectedEventFilter === confirmState.id) setSelectedEventFilter('all');
+        if (editingEvent?.id === confirmState.id) setEditingEvent(null);
+      }
+      pushToast(confirmState.kind === 'event' ? 'Event deleted.' : 'Registration removed.', 'success');
+      setConfirmState(null);
+      triggerRefresh();
     } catch (err) {
-      console.error('Payment update error:', err);
-      alert('Error updating payment status');
+      console.error('Delete error:', err);
+      pushToast('Request failed. Check your connection.', 'error');
     } finally {
-      setUpdatingPayment(false);
+      setConfirmBusy(false);
     }
   };
 
-  const handleEventSaved = () => {
-    fetchDashboardData();
-    setEditingEvent(null);
+  const handleOpenCreateEvent = () => {
+    const nextNumber =
+      events.length > 0 ? Math.max(...events.map((e) => Number(e.eventNumber) || 0)) + 1 : 1;
+    setEditingEvent({
+      id: '',
+      eventNumber: nextNumber,
+      name: '',
+      category: '',
+      tagline: '',
+      description: '',
+      date: 'March 2027',
+      time: '10:00 AM',
+      venue: 'KASC Campus, Coimbatore',
+      teamType: 'Individual',
+      maxSeats: 50,
+      prizePool: 'Trophies + Merit Certificates',
+      rules: [],
+      coordinatorName: '',
+      coordinatorContact: '',
+    });
   };
 
+  const handleEventSaved = (savedEvent, exportSheet, isNew) => {
+    setEditingEvent(null);
+    triggerRefresh();
+    pushToast(
+      isNew ? `Added "${savedEvent?.name || 'event'}".` : `Saved "${savedEvent?.name || 'event'}".`,
+      'success',
+      exportSheet
+        ? {
+            csvUrl: exportSheet.csvUrl,
+            csvFilename: exportSheet.csvFilename,
+            excelUrl: exportSheet.excelUrl,
+            excelFilename: exportSheet.excelFilename,
+          }
+        : null
+    );
+  };
+
+  // ---- Loading session ----
   if (checkingSession) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0B1020] p-4 text-[#A9B0C3]">
-        <div className="text-[14px] font-medium">Checking administrator session...</div>
+      <div className="flex min-h-[100dvh] items-center justify-center bg-[#FAF6EF] p-4 text-[#5C3D2E]">
+        <div className="flex items-center gap-2.5 text-[14px] font-medium">
+          <Loader2 className="h-5 w-5 animate-spin text-[#7A1620]" />
+          <span>Loading admin...</span>
+        </div>
       </div>
     );
   }
 
+  // ---- Sign-In View ----
   if (!isAuthenticated) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0B1020] p-4">
-        <div className="w-full max-w-sm rounded-[10px] border border-[#27314D] bg-[#121A2E] p-6 sm:p-8 shadow-xl">
-          <div className="mb-6">
-            <div className="mb-3.5 flex h-11 w-11 items-center justify-center rounded-[6px] border border-[#C9A24A]/40 bg-[#C9A24A]/10 text-[#C9A24A]">
-              <Lock className="h-5 w-5" />
-            </div>
-            <h2 className="font-royal-serif text-[28px] font-bold text-[#F5F1E6]">
-              Admin sign in
-            </h2>
-            <p className="mt-1.5 text-[14px] leading-relaxed text-[#A9B0C3]">
-              Enter the administrator passcode to manage delegates, payments, and events.
-            </p>
-          </div>
-
-          {authError && (
-            <div className="mb-4 flex items-center gap-2 rounded-[6px] border border-rose-500/40 bg-rose-500/10 p-3 text-[13px] text-rose-300">
-              <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
-              <span>{authError}</span>
-            </div>
-          )}
-
-          <form onSubmit={handleLogin} className="space-y-4">
-            <div>
-              <label htmlFor="admin-passcode" className="mb-1.5 block text-[13px] font-semibold text-[#A9B0C3]">
-                Passcode
-              </label>
-              <input
-                id="admin-passcode"
-                type="password"
-                value={passcode}
-                onChange={(e) => setPasscode(e.target.value)}
-                placeholder="Enter passcode"
-                className="w-full rounded-[6px] border border-[#27314D] bg-[#0B1020] px-4 py-2.5 text-[15px] text-[#F5F1E6] placeholder-[#7C859E] outline-none focus:border-[#C9A24A]"
-                autoFocus
+      <div className="flex min-h-[100dvh] items-center justify-center bg-[#FAF6EF] p-4">
+        <div className="w-full max-w-sm overflow-hidden rounded-[14px] border border-[#DFCCB2] bg-[#FFFFFF] shadow-[0_18px_50px_rgba(46,28,17,0.12)]">
+          <div className="h-1 w-full bg-gradient-to-r from-[#7A1620] via-[#D4A017] to-[#7A1620]" />
+          <div className="p-6 sm:p-8">
+            <div className="mb-6 flex flex-col items-center text-center">
+              <img
+                src={`${import.meta.env.BASE_URL}assets/midas-touch-logo.webp`}
+                alt="Midas Touch crest"
+                width={58}
+                height={58}
+                decoding="async"
+                className="h-14 w-14 rounded-full object-contain"
               />
+              <h1 className="font-royal-serif mt-3 text-[26px] font-bold leading-tight text-[#7A1620]">
+                Admin Sign In
+              </h1>
+              <p className="mt-0.5 text-[13px] text-[#7A5A46]">Midas Touch &apos;27</p>
             </div>
 
-            <button
-              type="submit"
-              disabled={signingIn}
-              className="ui-transition h-11 w-full rounded-[6px] bg-[#C9A24A] text-[15px] font-semibold text-[#0B1020] hover:bg-[#DDB963] disabled:opacity-60 cursor-pointer"
-            >
-              {signingIn ? 'Verifying...' : 'Sign in'}
-            </button>
-          </form>
+            {authError && (
+              <div
+                role="alert"
+                className="mb-4 flex items-center gap-2 rounded-[8px] border border-[#7A1620]/30 bg-[#FCEEEF] p-3 text-[13px] font-medium text-[#7A1620]"
+              >
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>{authError}</span>
+              </div>
+            )}
 
-          <div className="mt-6 border-t border-[#27314D] pt-4 text-center">
-            <button
-              type="button"
-              onClick={onBackToSite}
-              className="ui-transition text-[14px] text-[#A9B0C3] hover:text-[#C9A24A] cursor-pointer"
-            >
-              ← Back to website
-            </button>
+            <form onSubmit={handleLogin} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="admin-passcode"
+                  className="mb-1.5 block text-[13px] font-semibold text-[#4A2F1D]"
+                >
+                  Passcode
+                </label>
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9B7E68]" />
+                  <input
+                    id="admin-passcode"
+                    type={showPasscode ? 'text' : 'password'}
+                    value={passcode}
+                    onChange={(e) => setPasscode(e.target.value)}
+                    placeholder="Enter passcode"
+                    className="ui-transition w-full rounded-[8px] border border-[#D9C7AC] bg-[#FAF6EF] py-2.5 pl-9 pr-10 text-[15px] text-[#2E1C11] placeholder-[#9B7E68] outline-none focus:border-[#7A1620] focus:bg-[#FFFFFF] focus:ring-2 focus:ring-[#D4A017]/25"
+                    autoFocus
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPasscode((prev) => !prev)}
+                    aria-label={showPasscode ? 'Hide passcode' : 'Show passcode'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#7A5A46] hover:text-[#7A1620] cursor-pointer"
+                  >
+                    {showPasscode ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={signingIn}
+                className="ui-transition inline-flex h-11 w-full items-center justify-center gap-2 rounded-[8px] bg-[#7A1620] text-[15px] font-semibold text-[#FFFFFF] hover:bg-[#961D29] disabled:opacity-60 cursor-pointer"
+              >
+                {signingIn ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Signing in...</span>
+                  </>
+                ) : (
+                  <span>Sign in</span>
+                )}
+              </button>
+            </form>
+
+            <div className="mt-5 text-center">
+              <button
+                type="button"
+                onClick={onBackToSite}
+                className="ui-transition text-[13.5px] font-medium text-[#6B4A35] hover:text-[#7A1620] cursor-pointer"
+              >
+                ← Back to website
+              </button>
+            </div>
           </div>
         </div>
       </div>
     );
   }
 
+  const totalCount = stats?.totalRegistrations ?? registrations.length;
+  const uniqueCount = stats?.uniqueParticipants ?? 0;
+  const seatsFilled = stats?.totalSeatsFilled ?? 0;
+  const totalCapacity = stats?.totalCapacity ?? 0;
+  const fillPct = Math.min(100, stats?.overallFillPercentage ?? 0);
+  const topEvent = stats?.topEvent || null;
+  const hasFilters = selectedEventFilter !== 'all' || searchQuery.trim().length > 0;
+
   return (
-    <div className="min-h-screen bg-[#0B1020] pb-16 text-[#F5F1E6]">
-      <header className="sticky top-0 z-30 border-b border-[#27314D] bg-[#0B1020]/95 backdrop-blur-sm">
-        <div className="site-container flex h-16 items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+    <div className="min-h-[100dvh] bg-[#FAF6EF] pb-16 text-[#2E1C11]">
+      {/* Simple, Calm Header */}
+      <header className="sticky top-0 z-30 border-b border-[#D4A017]/55 bg-[#6E141D] text-[#FFFFFF] shadow-sm">
+        <div className="site-container flex h-15 items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={onBackToSite}
-              className="ui-transition flex items-center gap-1.5 rounded-[6px] border border-[#27314D] bg-[#121A2E] px-3.5 py-2 text-[14px] font-semibold text-[#F5F1E6] hover:border-[#C9A24A] cursor-pointer"
+              className="ui-transition inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[7px] border border-[#9E4750] bg-[#550F16] px-2.5 text-[13px] font-semibold text-[#FFFFFF] hover:bg-[#440C12] cursor-pointer"
             >
               <ArrowLeft className="h-4 w-4" />
-              <span className="hidden sm:inline">Website</span>
+              <span className="hidden sm:inline">Site</span>
             </button>
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex min-w-0 items-center gap-2">
               <img
-                src={`${import.meta.env.BASE_URL}assets/midas-touch-logo.png`}
-                alt="Midas Touch logo"
-                width={32}
-                height={32}
-                className="h-8 w-8 shrink-0 rounded-full object-contain"
+                src={`${import.meta.env.BASE_URL}assets/midas-touch-logo.webp`}
+                alt=""
+                width={30}
+                height={30}
+                decoding="async"
+                className="h-7.5 w-7.5 shrink-0 rounded-full object-contain"
               />
-              <span className="font-royal-serif text-[20px] font-bold text-[#F5F1E6]">
-                Midas Touch <span className="text-[#C9A24A]">'27</span> Admin
+              <span className="font-royal-serif truncate text-[18px] font-bold sm:text-[20px]">
+                Midas Touch <span className="text-[#F4D160]">&apos;27</span>
+              </span>
+              <span className="hidden rounded-full border border-[#C9A24A]/70 bg-[#550F16] px-2 py-0.5 text-[11px] font-semibold text-[#F4D160] sm:inline">
+                Admin
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
-              onClick={fetchDashboardData}
+              onClick={triggerRefresh}
               disabled={loading}
-              className="ui-transition rounded-[6px] border border-[#27314D] bg-[#121A2E] p-2.5 text-[#A9B0C3] hover:border-[#C9A24A] hover:text-[#F5F1E6] cursor-pointer"
-              title="Refresh data"
+              aria-label="Refresh"
+              title="Refresh"
+              className="ui-transition flex h-9 w-9 items-center justify-center rounded-[7px] border border-[#9E4750] bg-[#550F16] text-[#FFFFFF] hover:bg-[#440C12] cursor-pointer"
             >
-              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin text-[#C9A24A]' : ''}`} />
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
-
-            <button
-              type="button"
-              onClick={openPaymentSettings}
-              className="ui-transition flex items-center gap-1.5 rounded-[6px] border border-[#27314D] bg-[#121A2E] px-3.5 py-2 text-[14px] font-semibold text-[#F5F1E6] hover:border-[#C9A24A] hover:text-[#C9A24A] cursor-pointer"
-              title="Configure UPI ID and QR code"
-            >
-              <QrCode className="h-4 w-4 text-[#C9A24A]" />
-              <span className="hidden lg:inline">UPI / QR</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleExportCSV}
-              className="ui-transition flex items-center gap-1.5 rounded-[6px] border border-[#27314D] bg-[#121A2E] px-3.5 py-2 text-[14px] font-semibold text-[#C9A24A] hover:border-[#C9A24A] cursor-pointer"
-              title="Download CSV report"
-            >
-              <Download className="h-4 w-4" />
-              <span className="hidden sm:inline">Export CSV</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleExportExcel}
-              className="ui-transition flex items-center gap-1.5 rounded-[6px] border border-[#C9A24A]/45 bg-[#C9A24A]/15 px-3.5 py-2 text-[14px] font-semibold text-[#F5EEDB] hover:bg-[#C9A24A] hover:text-[#0B1020] cursor-pointer"
-              title="Download styled Excel workbook"
-            >
-              <FileSpreadsheet className="h-4 w-4" />
-              <span className="hidden md:inline">Export Excel</span>
-            </button>
-
             <button
               type="button"
               onClick={handleLogout}
-              className="ui-transition rounded-[6px] border border-[#7A1620] bg-[#7A1620]/20 px-3.5 py-2 text-[14px] font-semibold text-[#F5F1E6] hover:bg-[#7A1620] cursor-pointer"
+              className="ui-transition h-9 rounded-[7px] border border-[#9E4750] bg-[#550F16] px-3 text-[13px] font-semibold text-[#FFFFFF] hover:bg-[#440C12] cursor-pointer"
             >
               Sign out
             </button>
@@ -563,489 +743,706 @@ export default function AdminDashboard({ onBackToSite }) {
         </div>
       </header>
 
-      <main className="site-container pt-8">
-        {stats && (
-          <div className="mb-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <div className="rounded-[10px] border border-[#27314D] bg-[#121A2E] p-5">
-              <div className="mb-1 text-[13px] font-medium text-[#A9B0C3]">Total registrations</div>
-              <div className="font-royal-serif text-[32px] font-bold text-[#F5F1E6]">
-                {stats.totalRegistrations}
-              </div>
-              <div className="mt-1 text-[13px] text-[#A9B0C3]">
-                From {stats.uniqueColleges} institutions
-              </div>
+      <main className="site-container pt-5 sm:pt-7">
+        {/* Clean 4-Card Summary */}
+        <div className="mb-6 grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
+          <button
+            type="button"
+            onClick={() => setActiveTab('events')}
+            className="ui-transition rounded-[12px] border border-[#E3D5BE] bg-[#FFFFFF] p-4 text-left hover:border-[#C9971C] cursor-pointer"
+          >
+            <div className="flex items-center justify-between text-[12.5px] font-semibold text-[#6B4A35]">
+              <span>Events</span>
+              <Calendar className="h-4 w-4 text-[#7A1620]" />
             </div>
-
-            <div className="rounded-[10px] border border-[#27314D] bg-[#121A2E] p-5">
-              <div className="mb-1 text-[13px] font-medium text-[#A9B0C3]">Confirmed delegates</div>
-              <div className="font-royal-serif text-[32px] font-bold text-[#C9A24A]">
-                {stats.uniqueParticipants}
-              </div>
-              <div className="mt-1 text-[13px] text-[#A9B0C3]">
-                Payments: {stats.verifiedPayments || 0} verified · {stats.pendingPayments || 0} pending
-              </div>
+            <div className="font-royal-serif mt-1.5 text-[30px] font-bold leading-none text-[#2E1C11]">
+              {events.length}
             </div>
+            <div className="mt-1 text-[12px] text-[#7A5A46]">Manage events</div>
+          </button>
 
-            <div className="rounded-[10px] border border-[#27314D] bg-[#121A2E] p-5">
-              <div className="mb-1 flex items-center justify-between text-[13px] font-medium text-[#A9B0C3]">
-                <span>Seats filled</span>
-                <span className="font-semibold text-[#C9A24A]">{stats.overallFillPercentage}%</span>
-              </div>
-              <div className="font-royal-serif text-[32px] font-bold text-[#F5F1E6]">
-                {stats.totalSeatsFilled}
-                <span className="text-[16px] font-normal text-[#A9B0C3]"> / {stats.totalCapacity}</span>
-              </div>
-              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-[4px] bg-[#0B1020]">
-                <div
-                  className="h-full bg-[#C9A24A]"
-                  style={{ width: `${stats.overallFillPercentage}%` }}
-                />
-              </div>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedEventFilter('all');
+              setActiveTab('participants');
+            }}
+            className="ui-transition rounded-[12px] border border-[#E3D5BE] bg-[#FFFFFF] p-4 text-left hover:border-[#C9971C] cursor-pointer"
+          >
+            <div className="flex items-center justify-between text-[12.5px] font-semibold text-[#6B4A35]">
+              <span>Participants</span>
+              <Users className="h-4 w-4 text-[#7A1620]" />
             </div>
-
-            <div className="rounded-[10px] border border-[#27314D] bg-[#121A2E] p-5">
-              <div className="mb-1 text-[13px] font-medium text-[#A9B0C3]">Top event</div>
-              <div className="font-royal-serif mt-1 truncate text-[22px] font-bold text-[#C9A24A]">
-                {stats.topEvent ? stats.topEvent.name : 'None yet'}
-              </div>
-              <div className="mt-1 text-[13px] text-[#A9B0C3]">
-                {stats.topEvent ? `${stats.topEvent.registeredCount} registered` : 'No data'}
-              </div>
+            <div className="font-royal-serif mt-1.5 text-[30px] font-bold leading-none text-[#7A1620]">
+              {totalCount}
             </div>
-          </div>
-        )}
-
-        {/* Events Management */}
-        <section className="mb-10">
-          <div className="mb-4 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
-            <div>
-              <h2 className="font-royal-serif text-[26px] font-bold text-[#F5F1E6]">
-                Events overview
-              </h2>
-              <p className="mt-0.5 text-[14px] text-[#A9B0C3]">
-                Add, edit, or filter the registered roster by event.
-              </p>
+            <div className="mt-1 text-[12px] text-[#7A5A46]">
+              {uniqueCount > 0 && uniqueCount !== totalCount
+                ? `${uniqueCount} unique people`
+                : 'View everyone'}
             </div>
+          </button>
 
-            <button
-              type="button"
-              onClick={() =>
-                setEditingEvent({
-                  id: '',
-                  eventNumber: events.length + 1,
-                  name: '',
-                  category: 'Technical',
-                  tagline: '',
-                  description: '',
-                  date: 'March 2027',
-                  time: '10:00 AM',
-                  venue: 'KASC Campus, Coimbatore',
-                  teamType: 'Individual',
-                  maxSeats: 50,
-                  registrationFee: 100,
-                  feeType: 'per_member',
-                  prizePool: 'Trophies + Merit Certificates',
-                  rules: [],
-                  coordinatorName: '',
-                  coordinatorContact: '',
-                })
-              }
-              className="ui-transition rounded-[6px] bg-[#C9A24A] px-5 py-2.5 text-[14px] font-semibold text-[#0B1020] hover:bg-[#DDB963] cursor-pointer"
-            >
-              + Add event
-            </button>
-          </div>
-
-          {events.length === 0 ? (
-            <div className="mx-auto max-w-md rounded-[10px] border border-[#27314D] bg-[#121A2E] p-8 text-center">
-              <Sparkles className="mx-auto mb-3 h-6 w-6 text-[#C9A24A]" />
-              <h3 className="font-royal-serif text-[22px] font-bold text-[#F5F1E6]">
-                No events configured yet
-              </h3>
-              <p className="mt-1 text-[14px] text-[#A9B0C3]">
-                Add events when ready to open registration on the public site.
-              </p>
+          <div className="rounded-[12px] border border-[#E3D5BE] bg-[#FFFFFF] p-4">
+            <div className="flex items-center justify-between text-[12.5px] font-semibold text-[#6B4A35]">
+              <span>Seats filled</span>
+              <span className="text-[12px] font-bold text-[#7A1620]">{fillPct}%</span>
             </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {events.map((ev) => {
-                const count = Number(ev.registeredCount) || 0;
-                const max = Number(ev.maxSeats) || 50;
-                const fillPct = Math.min(100, Math.round((count / max) * 100));
-                const isFiltered = selectedEventFilter === ev.id;
-
-                return (
-                  <div
-                    key={ev.id}
-                    className={`flex flex-col justify-between rounded-[10px] border p-4 transition-colors ${
-                      isFiltered
-                        ? 'border-[#C9A24A] bg-[#C9A24A]/10'
-                        : 'border-[#27314D] bg-[#121A2E]'
-                    }`}
-                  >
-                    <div>
-                      <div className="mb-2 flex items-center justify-between gap-2">
-                        <span className="rounded-[4px] border border-[#C9A24A]/40 bg-[#C9A24A]/10 px-2 py-0.5 text-[12px] font-semibold text-[#C9A24A]">
-                          0{ev.eventNumber}
-                        </span>
-                        <span className="text-[12px] font-medium text-[#A9B0C3]">
-                          {ev.category} ·{' '}
-                          <span className="font-semibold text-[#C9A24A]">
-                            {Number(ev.registrationFee) === 0
-                              ? 'Free'
-                              : `₹${
-                                  ev.registrationFee !== undefined && ev.registrationFee !== ''
-                                    ? ev.registrationFee
-                                    : 100
-                                }/${ev.feeType === 'flat' ? 'team' : 'member'}`}
-                          </span>
-                        </span>
-                      </div>
-
-                      <h3 className="font-royal-serif mb-0.5 line-clamp-1 text-[20px] font-bold text-[#F5F1E6]">
-                        {ev.name}
-                      </h3>
-                      <p className="mb-3 line-clamp-1 text-[13px] text-[#A9B0C3]">
-                        {ev.venue} · {ev.date}
-                      </p>
-
-                      <div className="mb-3.5 rounded-[6px] border border-[#27314D] bg-[#0B1020] p-3">
-                        <div className="mb-1 flex items-baseline justify-between text-[13px]">
-                          <span className="text-[#A9B0C3]">Registered</span>
-                          <span className="font-semibold text-[#F5F1E6]">
-                            <span className="text-[#C9A24A]">{count}</span> / {max}
-                          </span>
-                        </div>
-                        <div className="h-1.5 w-full overflow-hidden rounded-[4px] bg-[#121A2E]">
-                          <div className="h-full bg-[#C9A24A]" style={{ width: `${fillPct}%` }} />
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 border-t border-[#27314D] pt-2.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSelectedEventFilter(selectedEventFilter === ev.id ? 'all' : ev.id)
-                        }
-                        className={`ui-transition flex-1 rounded-[6px] py-1.5 text-[13px] font-semibold cursor-pointer ${
-                          isFiltered
-                            ? 'bg-[#C9A24A] text-[#0B1020]'
-                            : 'border border-[#27314D] bg-[#0B1020] text-[#A9B0C3] hover:text-[#F5F1E6]'
-                        }`}
-                      >
-                        {isFiltered ? 'Clear filter' : 'Filter roster'}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setEditingEvent(ev)}
-                        className="ui-transition rounded-[6px] border border-[#27314D] bg-[#0B1020] p-2 text-[#A9B0C3] hover:border-[#C9A24A] hover:text-[#C9A24A] cursor-pointer"
-                        title="Edit event details"
-                      >
-                        <Edit className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        {/* Registered Delegates Roster with Sorting */}
-        <section>
-          <div className="mb-4 flex flex-col items-start justify-between gap-3 lg:flex-row lg:items-center">
-            <h2 className="font-royal-serif flex items-center gap-2 text-[26px] font-bold text-[#F5F1E6]">
-              <span>Registered delegates</span>
-              <span className="text-[15px] font-normal text-[#C9A24A]">
-                ({sortedRegistrations.length})
+            <div className="font-royal-serif mt-1.5 text-[30px] font-bold leading-none text-[#2E1C11]">
+              {seatsFilled}
+              <span className="ml-1 font-sans text-[13px] font-normal text-[#7A5A46]">
+                / {totalCapacity}
               </span>
-            </h2>
-
-            <div className="flex w-full flex-wrap items-center gap-2.5 lg:w-auto">
-              <div className="flex items-center gap-1.5 rounded-[6px] border border-[#27314D] bg-[#121A2E] px-3 py-2 text-[13px] text-[#F5F1E6]">
-                <ArrowUpDown className="h-3.5 w-3.5 text-[#C9A24A]" />
-                <select
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value)}
-                  className="bg-transparent text-[13px] outline-none cursor-pointer"
-                  aria-label="Sort registered people"
-                >
-                  <option value="registeredAt" className="bg-[#121A2E]">Sort: Registration time</option>
-                  <option value="fullName" className="bg-[#121A2E]">Sort: Name (A–Z)</option>
-                  <option value="college" className="bg-[#121A2E]">Sort: College</option>
-                  <option value="ticketId" className="bg-[#121A2E]">Sort: Pass ID</option>
-                  <option value="eventsCount" className="bg-[#121A2E]">Sort: Events count</option>
-                </select>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
-                className="ui-transition flex items-center gap-1.5 rounded-[6px] border border-[#27314D] bg-[#121A2E] px-3 py-2 text-[13px] font-semibold text-[#C9A24A] hover:border-[#C9A24A] cursor-pointer"
-                title="Toggle sort direction"
-              >
-                {sortOrder === 'asc' ? (
-                  <>
-                    <ArrowUp className="h-3.5 w-3.5" />
-                    <span>Asc</span>
-                  </>
-                ) : (
-                  <>
-                    <ArrowDown className="h-3.5 w-3.5" />
-                    <span>Desc</span>
-                  </>
-                )}
-              </button>
-
-              <div className="flex items-center gap-1.5 rounded-[6px] border border-[#27314D] bg-[#121A2E] px-3 py-2 text-[13px] text-[#F5F1E6]">
-                <Filter className="h-3.5 w-3.5 text-[#C9A24A]" />
-                <select
-                  value={selectedEventFilter}
-                  onChange={(e) => setSelectedEventFilter(e.target.value)}
-                  className="bg-transparent text-[13px] outline-none cursor-pointer"
-                >
-                  <option value="all" className="bg-[#121A2E]">All events</option>
-                  {events.map((ev) => (
-                    <option key={ev.id} value={ev.id} className="bg-[#121A2E]">
-                      0{ev.eventNumber}: {ev.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex w-full items-center gap-2 rounded-[6px] border border-[#27314D] bg-[#121A2E] px-3 py-2 text-[13px] sm:w-64">
-                <Search className="h-3.5 w-3.5 text-[#A9B0C3]" />
-                <input
-                  type="text"
-                  placeholder="Search name, dept, college, pass ID..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full bg-transparent text-[13px] text-[#F5F1E6] placeholder-[#7C859E] outline-none"
-                />
-              </div>
+            </div>
+            <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#EFE3CE]">
+              <div
+                className="h-full rounded-full bg-[#7A1620] transition-all duration-500"
+                style={{ width: `${fillPct}%` }}
+              />
             </div>
           </div>
 
-          <div className="overflow-hidden rounded-[10px] border border-[#27314D] bg-[#121A2E]">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-[14px]">
-                <thead className="border-b border-[#27314D] bg-[#0B1020] text-[12px] font-semibold text-[#A9B0C3]">
-                  <tr>
-                    <th className="px-4 py-3">
-                      <button
-                        type="button"
-                        onClick={() => handleColumnSort('ticketId')}
-                        className="inline-flex items-center gap-1 hover:text-[#F5F1E6] cursor-pointer"
+          <div className="rounded-[12px] border border-[#E3D5BE] bg-[#FFFFFF] p-4">
+            <div className="flex items-center justify-between text-[12.5px] font-semibold text-[#6B4A35]">
+              <span>Most popular</span>
+              <Trophy className="h-4 w-4 text-[#C9971C]" />
+            </div>
+            <div className="font-royal-serif mt-1.5 truncate text-[20px] font-bold leading-snug text-[#2E1C11] sm:text-[22px]">
+              {topEvent ? topEvent.name : '—'}
+            </div>
+            <div className="mt-0.5 text-[12px] text-[#7A5A46]">
+              {topEvent ? `${topEvent.registeredCount} joined` : 'No entries yet'}
+            </div>
+          </div>
+        </div>
+
+        {/* Two Clear Tabs */}
+        <div
+          role="tablist"
+          aria-label="Admin sections"
+          className="mb-6 grid w-full grid-cols-2 gap-1 rounded-[10px] border border-[#DFCCB2] bg-[#FFFFFF] p-1 sm:inline-flex sm:w-auto"
+        >
+          {[
+            { id: 'events', label: `Events (${events.length})`, icon: Calendar },
+            { id: 'participants', label: `Participants (${totalCount})`, icon: Users },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setActiveTab(tab.id)}
+                className={`ui-transition inline-flex min-h-[40px] items-center justify-center gap-2 rounded-[7px] px-4 py-2 text-[14px] font-semibold cursor-pointer ${
+                  active
+                    ? 'bg-[#7A1620] text-[#FFFFFF] shadow-xs'
+                    : 'text-[#5C3D2E] hover:bg-[#FAF6EF] hover:text-[#7A1620]'
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Tab Content */}
+        <AnimatePresence mode="wait">
+          {activeTab === 'events' ? (
+            <motion.section
+              key="tab-events"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18 }}
+            >
+              <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h2 className="font-royal-serif text-[26px] font-bold leading-tight text-[#2E1C11]">
+                    Events
+                  </h2>
+                  <p className="text-[13.5px] text-[#6B4A35]">
+                    Add, edit, or download participant lists for each event.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleOpenCreateEvent}
+                  className="ui-transition inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-[8px] bg-[#7A1620] px-5 py-2 text-[14px] font-semibold text-[#FFFFFF] hover:bg-[#961D29] cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Add event</span>
+                </button>
+              </div>
+
+              {events.length === 0 ? (
+                <div className="rounded-[12px] border border-dashed border-[#D9C7AC] bg-[#FFFFFF] p-10 text-center">
+                  <Calendar className="mx-auto mb-2.5 h-7 w-7 text-[#C9971C]" />
+                  <h3 className="font-royal-serif text-[22px] font-bold text-[#2E1C11]">
+                    No events yet
+                  </h3>
+                  <p className="mt-1 text-[14px] text-[#6B4A35]">
+                    Add your first event so students can start registering.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleOpenCreateEvent}
+                    className="mt-4 inline-flex items-center gap-1.5 rounded-[8px] bg-[#7A1620] px-5 py-2 text-[14px] font-semibold text-[#FFFFFF] hover:bg-[#961D29] cursor-pointer"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Add first event</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                  {events.map((ev) => {
+                    const count = Number(ev.registeredCount) || 0;
+                    const max = Number(ev.maxSeats) || 50;
+                    const pct = Math.min(100, Math.round((count / max) * 100));
+                    const status = count >= max ? 'Full' : pct >= 80 ? 'Filling fast' : 'Open';
+                    const numLabel = String(Number(ev.eventNumber) || 1).padStart(2, '0');
+                    const sheet = sheetMap[ev.id] || ev.exportSheet;
+                    const isExpanded = expandedSheetId === ev.id;
+                    const csvLoading = downloadingKey === `ev-csv-${ev.id}`;
+                    const xlsLoading = downloadingKey === `ev-xls-${ev.id}`;
+
+                    return (
+                      <article
+                        key={ev.id}
+                        className="flex flex-col justify-between rounded-[12px] border border-[#E3D5BE] bg-[#FFFFFF] p-5 shadow-[0_2px_10px_rgba(46,28,17,0.04)] transition-colors hover:border-[#C9971C]"
                       >
-                        <span>Pass ID</span>
-                        {renderSortIcon('ticketId')}
-                      </button>
-                    </th>
-                    <th className="px-4 py-3">
-                      <button
-                        type="button"
-                        onClick={() => handleColumnSort('fullName')}
-                        className="inline-flex items-center gap-1 hover:text-[#F5F1E6] cursor-pointer"
-                      >
-                        <span>Delegate name</span>
-                        {renderSortIcon('fullName')}
-                      </button>
-                    </th>
-                    <th className="px-4 py-3">
-                      <button
-                        type="button"
-                        onClick={() => handleColumnSort('college')}
-                        className="inline-flex items-center gap-1 hover:text-[#F5F1E6] cursor-pointer"
-                      >
-                        <span>College / Institution</span>
-                        {renderSortIcon('college')}
-                      </button>
-                    </th>
-                    <th className="px-4 py-3">
-                      <button
-                        type="button"
-                        onClick={() => handleColumnSort('eventsCount')}
-                        className="inline-flex items-center gap-1 hover:text-[#F5F1E6] cursor-pointer"
-                      >
-                        <span>Events</span>
-                        {renderSortIcon('eventsCount')}
-                      </button>
-                    </th>
-                    <th className="px-4 py-3">Team</th>
-                    <th className="px-4 py-3">Payment</th>
-                    <th className="px-4 py-3">
-                      <button
-                        type="button"
-                        onClick={() => handleColumnSort('registeredAt')}
-                        className="inline-flex items-center gap-1 hover:text-[#F5F1E6] cursor-pointer"
-                      >
-                        <span>Registered</span>
-                        {renderSortIcon('registeredAt')}
-                      </button>
-                    </th>
-                    <th className="px-4 py-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#27314D]/70 text-[#A9B0C3]">
-                  {sortedRegistrations.length === 0 ? (
-                    <tr>
-                      <td colSpan="8" className="py-10 text-center text-[14px] italic text-[#7C859E]">
-                        No registered delegates matching this query.
-                      </td>
-                    </tr>
-                  ) : (
-                    sortedRegistrations.map((reg) => (
-                      <tr key={reg.id} className="transition-colors hover:bg-[#0B1020]/50">
-                        <td className="px-4 py-3 font-semibold text-[#C9A24A]">
-                          {reg.ticketId}
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="flex items-center gap-1.5 font-semibold text-[#F5F1E6]">
-                            <span>{reg.fullName}</span>
-                            {reg.gender && (
-                              <span className="rounded-[3px] border border-[#27314D] bg-[#0B1020] px-1.5 py-0.5 text-[10px] font-bold text-[#C9A24A]">
-                                {reg.gender}
+                        <div>
+                          <div className="mb-2.5 flex items-center justify-between gap-2">
+                            <span className="text-[12px] font-bold uppercase tracking-wide text-[#7A5A46]">
+                              #{numLabel} · {ev.category}
+                            </span>
+                            <StatusBadge status={status} />
+                          </div>
+
+                          <h3 className="font-royal-serif text-[23px] font-bold leading-snug text-[#2E1C11]">
+                            {ev.name}
+                          </h3>
+
+                          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[#5C3D2E]">
+                            <span className="inline-flex items-center gap-1">
+                              <Calendar className="h-3.5 w-3.5 text-[#7A1620]" />
+                              <span>{ev.date}</span>
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <MapPin className="h-3.5 w-3.5 text-[#7A1620]" />
+                              <span className="max-w-[170px] truncate">{ev.venue}</span>
+                            </span>
+                            <span className="text-[#7A5A46]">{formatTeamTypeLabel(ev.teamType)}</span>
+                          </div>
+
+                          {/* Simple Seats Progress */}
+                          <div className="mt-4">
+                            <div className="mb-1 flex items-center justify-between text-[13px]">
+                              <span className="font-semibold text-[#2E1C11]">
+                                {count} / {max} seats
                               </span>
-                            )}
-                          </div>
-                          <div className="text-[12px] text-[#A9B0C3]">{reg.email}</div>
-                          {reg.phone && (
-                            <div className="text-[12px] text-[#8E96AD]">{reg.phone}</div>
-                          )}
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="max-w-[190px] truncate text-[#F5F1E6]">{reg.college}</div>
-                          <div className="text-[12px] text-[#A9B0C3]">
-                            {reg.yearOrRole}
-                            {reg.department ? ` · ${reg.department}` : ''}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="flex max-w-[200px] flex-wrap gap-1">
-                            {reg.eventDetails && reg.eventDetails.length > 0 ? (
-                              reg.eventDetails.map((ev, i) => (
-                                <span
-                                  key={i}
-                                  className="rounded-[4px] border border-[#27314D] bg-[#0B1020] px-2 py-0.5 text-[12px] text-[#C9A24A]"
-                                  title={ev.name}
-                                >
-                                  {ev.name}
-                                </span>
-                              ))
-                            ) : (
-                              <span>—</span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 text-[13px]">
-                          {reg.teamName || (reg.teamMembers && reg.teamMembers.length > 0) ? (
-                            <div className="max-w-[200px]">
-                              {reg.teamName && (
-                                <div className="font-medium text-[#C9A24A]">{reg.teamName}</div>
-                              )}
-                              {reg.teamMembers && reg.teamMembers.length > 0 && (
-                                <div className="mt-0.5 text-[12px] text-[#A9B0C3]">
-                                  {reg.teamMembers.join(', ')}
-                                </div>
-                              )}
+                              <span className="text-[12px] text-[#7A5A46]">{pct}%</span>
                             </div>
-                          ) : (
-                            <span className="italic text-[#7C859E]">Individual</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3">
-                          {reg.paymentStatus === 'Free / Exempt' ||
-                          ((reg.paymentAmount === 0 || reg.paymentAmount === '0') && !reg.transactionId) ? (
-                            <span className="text-[12px] italic text-[#7C859E]">—</span>
-                          ) : (
-                            <div className="space-y-1">
-                              <div className="flex flex-wrap items-center gap-1">
-                                <PaymentStatusBadge status={reg.paymentStatus} />
-                                {reg.ocrVerified && (
-                                  <span
-                                    className="inline-flex items-center gap-0.5 rounded-[4px] border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300"
-                                    title="Transaction ID matched in uploaded screenshot"
-                                  >
-                                    <ShieldCheck className="h-2.5 w-2.5" />
-                                    UTR Matched
-                                  </span>
-                                )}
-                              </div>
-                              {(reg.paymentAmount || reg.transactionId) && (
-                                <div className="text-[12px] text-[#A9B0C3]">
-                                  {reg.paymentAmount ? `₹${reg.paymentAmount}` : ''}
-                                  {reg.paymentAmount && reg.transactionId ? ' · ' : ''}
-                                  {reg.transactionId ? (
-                                    <span className="font-mono text-[11px] text-[#F5F1E6]">
-                                      {reg.transactionId}
-                                    </span>
-                                  ) : null}
-                                </div>
-                              )}
+                            <div className="h-2 w-full overflow-hidden rounded-full bg-[#EFE3CE]">
+                              <div
+                                className={`h-full rounded-full transition-all duration-500 ${
+                                  status === 'Full'
+                                    ? 'bg-[#9E1420]'
+                                    : status === 'Filling fast'
+                                    ? 'bg-[#C46E17]'
+                                    : 'bg-[#C9971C]'
+                                }`}
+                                style={{ width: `${pct}%` }}
+                              />
                             </div>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-[13px]">
-                          {reg.registeredAt
-                            ? new Date(reg.registeredAt).toLocaleDateString()
-                            : '—'}
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
-                            {reg.paymentStatus !== 'Free / Exempt' &&
-                              (reg.paymentScreenshotUrl || reg.transactionId) && (
+                          </div>
+                        </div>
+
+                        {/* Clear Actions */}
+                        <div className="mt-5 space-y-2 border-t border-[#EFE3CE] pt-3.5">
+                          <button
+                            type="button"
+                            onClick={() => handleViewEventParticipants(ev.id)}
+                            className="ui-transition inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-[8px] border border-[#D9C7AC] bg-[#FAF6EF] px-3 text-[13.5px] font-semibold text-[#4A2F1D] hover:border-[#7A1620] hover:bg-[#FCEEEF] hover:text-[#7A1620] cursor-pointer"
+                          >
+                            <Users className="h-4 w-4" />
+                            <span>View participants ({count})</span>
+                          </button>
+
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setEditingEvent(ev)}
+                              className="ui-transition inline-flex min-h-[38px] flex-1 items-center justify-center gap-1 rounded-[7px] border border-[#D9C7AC] bg-[#FFFFFF] px-2.5 text-[12.5px] font-semibold text-[#4A2F1D] hover:border-[#7A1620] hover:text-[#7A1620] cursor-pointer"
+                            >
+                              <Edit className="h-3.5 w-3.5" />
+                              <span>Edit</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={xlsLoading}
+                              onClick={() =>
+                                downloadFileFromUrl(
+                                  `/api/events/${encodeURIComponent(ev.id)}/export/excel`,
+                                  sheet?.excelFilename || `event-${numLabel}.xls`,
+                                  `ev-xls-${ev.id}`
+                                )
+                              }
+                              className="ui-transition inline-flex min-h-[38px] flex-1 items-center justify-center gap-1 rounded-[7px] border border-[#C9971C] bg-[#F4D160] px-2.5 text-[12.5px] font-bold text-[#3D2605] hover:bg-[#E5B82E] disabled:opacity-60 cursor-pointer"
+                            >
+                              {xlsLoading ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <FileSpreadsheet className="h-3.5 w-3.5" />
+                              )}
+                              <span>Excel</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={csvLoading}
+                              onClick={() =>
+                                downloadFileFromUrl(
+                                  `/api/events/${encodeURIComponent(ev.id)}/export/csv`,
+                                  sheet?.csvFilename || `event-${numLabel}.csv`,
+                                  `ev-csv-${ev.id}`
+                                )
+                              }
+                              className="ui-transition inline-flex min-h-[38px] items-center justify-center gap-1 rounded-[7px] border border-[#D9C7AC] bg-[#FFFFFF] px-2.5 text-[12.5px] font-semibold text-[#5C3D2E] hover:border-[#5C3D2E] hover:text-[#2E1C11] disabled:opacity-60 cursor-pointer"
+                              title="Download CSV"
+                            >
+                              {csvLoading ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Download className="h-3.5 w-3.5" />
+                              )}
+                              <span>CSV</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => requestDeleteEvent(ev)}
+                              aria-label={`Delete ${ev.name}`}
+                              title="Delete event"
+                              className="ui-transition flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[7px] border border-[#D9C7AC] bg-[#FFFFFF] text-[#7A5A46] hover:border-[#7A1620] hover:bg-[#FCEEEF] hover:text-[#7A1620] cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+
+                          {sheet?.columnLabels?.length > 0 && (
+                            <div className="pt-1">
                               <button
                                 type="button"
-                                onClick={() => setInspectingPayment(reg)}
-                                className="ui-transition rounded-[6px] border border-[#27314D] bg-[#0B1020] p-1.5 text-[#A9B0C3] hover:border-[#C9A24A] hover:text-[#C9A24A] cursor-pointer"
-                                title="Inspect & verify payment"
+                                onClick={() => setExpandedSheetId(isExpanded ? null : ev.id)}
+                                className="flex w-full items-center justify-between text-[12px] font-medium text-[#7A5A46] hover:text-[#7A1620] cursor-pointer"
                               >
-                                <Receipt className="h-4 w-4" />
+                                <span>Sheet columns ({sheet.columnLabels.length})</span>
+                                {isExpanded ? (
+                                  <ChevronUp className="h-3.5 w-3.5" />
+                                ) : (
+                                  <ChevronDown className="h-3.5 w-3.5" />
+                                )}
                               </button>
-                            )}
+                              {isExpanded && (
+                                <div className="mt-2 rounded-[8px] border border-[#EFE3CE] bg-[#FAF6EF] p-2.5 text-[11px]">
+                                  <div className="flex flex-wrap gap-1">
+                                    {sheet.columnLabels.map((lbl) => (
+                                      <span
+                                        key={lbl}
+                                        className="rounded border border-[#DFCCB2] bg-[#FFFFFF] px-1.5 py-0.5 text-[#4A2F1D]"
+                                      >
+                                        {lbl}
+                                      </span>
+                                    ))}
+                                  </div>
+                                  <div className="mt-1.5 text-[#7A5A46]">
+                                    Updated {formatSyncTime(sheet.updatedAt)}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </motion.section>
+          ) : (
+            <motion.section
+              key="tab-participants"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.18 }}
+            >
+              <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h2 className="font-royal-serif text-[26px] font-bold leading-tight text-[#2E1C11]">
+                    Participants
+                  </h2>
+                  <p className="text-[13.5px] text-[#6B4A35]">
+                    {activeFilterEvent
+                      ? `Showing people registered for ${activeFilterEvent.name}.`
+                      : 'Search, filter, view passes, or download the list.'}
+                  </p>
+                </div>
 
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setViewingPass({
-                                  registration: reg,
-                                  registeredEvents: reg.eventDetails || [],
-                                })
-                              }
-                              className="ui-transition rounded-[6px] border border-[#27314D] bg-[#0B1020] p-1.5 text-[#A9B0C3] hover:border-[#C9A24A] hover:text-[#C9A24A] cursor-pointer"
-                              title="View entry pass"
-                            >
-                              <Eye className="h-4 w-4" />
-                            </button>
+                <div className="grid grid-cols-2 gap-2 sm:flex">
+                  <button
+                    type="button"
+                    disabled={downloadingKey === 'global-excel'}
+                    onClick={() =>
+                      downloadFileFromUrl(
+                        buildFilteredExportUrl('/api/export/excel'),
+                        'Midas-Touch-27-Report.xls',
+                        'global-excel'
+                      )
+                    }
+                    className="ui-transition inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-[8px] border border-[#C9971C] bg-[#F4D160] px-4 text-[13.5px] font-bold text-[#3D2605] hover:bg-[#E5B82E] disabled:opacity-60 cursor-pointer"
+                  >
+                    {downloadingKey === 'global-excel' ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <FileSpreadsheet className="h-4 w-4" />
+                    )}
+                    <span>Excel</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={downloadingKey === 'global-csv'}
+                    onClick={() =>
+                      downloadFileFromUrl(
+                        buildFilteredExportUrl('/api/export'),
+                        'Midas-Touch-27-Registrations.csv',
+                        'global-csv'
+                      )
+                    }
+                    className="ui-transition inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-[8px] border border-[#D9C7AC] bg-[#FFFFFF] px-4 text-[13.5px] font-semibold text-[#4A2F1D] hover:border-[#7A1620] hover:text-[#7A1620] disabled:opacity-60 cursor-pointer"
+                  >
+                    {downloadingKey === 'global-csv' ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Download className="h-4 w-4" />
+                    )}
+                    <span>CSV</span>
+                  </button>
+                </div>
+              </div>
 
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteRegistration(reg.id, reg.fullName)}
-                              className="ui-transition rounded-[6px] border border-rose-500/30 bg-rose-500/10 p-1.5 text-rose-400 hover:bg-rose-500/20 cursor-pointer"
-                              title="Cancel registration"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))
+              {/* Clean Filter Bar */}
+              <div className="mb-4 grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+                <div className="relative flex items-center sm:col-span-6">
+                  <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[#7A5A46]" />
+                  <input
+                    type="text"
+                    placeholder="Search name, college, phone, or pass ID..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="ui-transition w-full rounded-[8px] border border-[#D9C7AC] bg-[#FFFFFF] py-2.5 pl-9 pr-8 text-[14px] text-[#2E1C11] placeholder-[#9B7E68] outline-none focus:border-[#7A1620] focus:ring-2 focus:ring-[#D4A017]/20"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Clear search"
+                      className="absolute right-2.5 text-[#7A5A46] hover:text-[#7A1620] cursor-pointer"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
                   )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </section>
+                </div>
+
+                <div className="sm:col-span-3">
+                  <select
+                    value={selectedEventFilter}
+                    onChange={(e) => setSelectedEventFilter(e.target.value)}
+                    aria-label="Filter by event"
+                    className="ui-transition w-full rounded-[8px] border border-[#D9C7AC] bg-[#FFFFFF] px-3 py-2.5 text-[14px] font-medium text-[#2E1C11] outline-none focus:border-[#7A1620] cursor-pointer"
+                  >
+                    <option value="all">All events</option>
+                    {events.map((ev) => (
+                      <option key={ev.id} value={ev.id}>
+                        {ev.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="sm:col-span-3">
+                  <select
+                    value={sortOption}
+                    onChange={(e) => setSortOption(e.target.value)}
+                    aria-label="Sort participants"
+                    className="ui-transition w-full rounded-[8px] border border-[#D9C7AC] bg-[#FFFFFF] px-3 py-2.5 text-[14px] font-medium text-[#2E1C11] outline-none focus:border-[#7A1620] cursor-pointer"
+                  >
+                    <option value="newest">Newest first</option>
+                    <option value="oldest">Oldest first</option>
+                    <option value="name">Name (A–Z)</option>
+                    <option value="college">College / Dept</option>
+                    <option value="ticketId">Pass ID</option>
+                  </select>
+                </div>
+              </div>
+
+              {activeFilterEvent && (
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[#D4A017]/50 bg-[#FEF5D6] px-3.5 py-2 text-[13px] text-[#5E3E04]">
+                  <span>
+                    Showing <strong>{sortedRegistrations.length}</strong> participant
+                    {sortedRegistrations.length === 1 ? '' : 's'} for{' '}
+                    <strong>{activeFilterEvent.name}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEventFilter('all')}
+                    className="font-bold text-[#7A1620] underline underline-offset-2 hover:text-[#4E1017] cursor-pointer"
+                  >
+                    Show all
+                  </button>
+                </div>
+              )}
+
+              {/* Empty State */}
+              {sortedRegistrations.length === 0 ? (
+                <div className="rounded-[12px] border border-[#E3D5BE] bg-[#FFFFFF] px-4 py-12 text-center">
+                  <Users className="mx-auto mb-2.5 h-7 w-7 text-[#C9971C] opacity-80" />
+                  <p className="text-[15px] font-semibold text-[#2E1C11]">
+                    {hasFilters ? 'No matches found' : 'No participants yet'}
+                  </p>
+                  <p className="mt-1 text-[13.5px] text-[#7A5A46]">
+                    {hasFilters
+                      ? 'Try a different name or show all events.'
+                      : 'Registrations will appear here as soon as students sign up.'}
+                  </p>
+                  {hasFilters && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedEventFilter('all');
+                        setSearchQuery('');
+                      }}
+                      className="mt-4 rounded-[8px] border border-[#D9C7AC] bg-[#FAF6EF] px-4 py-2 text-[13.5px] font-semibold text-[#4A2F1D] hover:border-[#7A1620] hover:text-[#7A1620] cursor-pointer"
+                    >
+                      Clear filters
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <>
+                  {/* Mobile Cards */}
+                  <div className="space-y-3 md:hidden">
+                    {sortedRegistrations.map((reg) => (
+                      <article
+                        key={reg.id}
+                        className="rounded-[12px] border border-[#E3D5BE] bg-[#FFFFFF] p-4 shadow-[0_2px_8px_rgba(46,28,17,0.04)]"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <span className="font-mono text-[12px] font-bold text-[#7A1620]">
+                              {reg.ticketId}
+                            </span>
+                            <h3 className="truncate text-[16px] font-bold text-[#2E1C11]">
+                              {reg.fullName}
+                            </h3>
+                          </div>
+                          <span className="shrink-0 text-[12px] text-[#7A5A46]">
+                            {reg.registeredAt
+                              ? new Date(reg.registeredAt).toLocaleDateString('en-IN', {
+                                  day: '2-digit',
+                                  month: 'short',
+                                })
+                              : '—'}
+                          </span>
+                        </div>
+
+                        <div className="mt-2 space-y-0.5 text-[13px] text-[#5C3D2E]">
+                          <a href={`mailto:${reg.email}`} className="block break-all hover:text-[#7A1620]">
+                            {reg.email}
+                          </a>
+                          {reg.phone && (
+                            <a
+                              href={`tel:${reg.phone.replace(/\s/g, '')}`}
+                              className="inline-block font-medium text-[#7A5A46] hover:text-[#7A1620]"
+                            >
+                              {reg.phone}
+                            </a>
+                          )}
+                          <p className="text-[12.5px] text-[#4A2F1D]">
+                            {reg.college || reg.department || '—'}
+                            {reg.yearOrRole ? ` · ${reg.yearOrRole}` : ''}
+                          </p>
+                        </div>
+
+                        <div className="mt-2.5 flex flex-wrap gap-1.5">
+                          {reg.eventDetails?.length > 0 ? (
+                            reg.eventDetails.map((ev) => (
+                              <span
+                                key={ev.id}
+                                className="rounded-[5px] bg-[#FCEEEF] px-2 py-0.5 text-[11.5px] font-semibold text-[#7A1620]"
+                              >
+                                {ev.name}
+                              </span>
+                            ))
+                          ) : (
+                            <span className="text-[12px] italic text-[#9B7E68]">No active event</span>
+                          )}
+                          {reg.teamName && (
+                            <span className="rounded-[5px] bg-[#F4ECE3] px-2 py-0.5 text-[11.5px] font-semibold text-[#4E2F1B]">
+                              Team: {reg.teamName}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="mt-3 grid grid-cols-2 gap-2 border-t border-[#EFE3CE] pt-3">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setViewingPass({
+                                registration: reg,
+                                registeredEvents: reg.eventDetails || [],
+                              })
+                            }
+                            className="ui-transition inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-[7px] border border-[#D4A017]/55 bg-[#FEF5D6] text-[13px] font-semibold text-[#5E3E04] hover:bg-[#F4D160] cursor-pointer"
+                          >
+                            <Ticket className="h-3.5 w-3.5" />
+                            <span>View pass</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => requestDeleteRegistration(reg)}
+                            className="ui-transition inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-[7px] border border-[#D9C7AC] bg-[#FFFFFF] text-[13px] font-semibold text-[#7A1620] hover:border-[#7A1620] hover:bg-[#FCEEEF] cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>Remove</span>
+                          </button>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+
+                  {/* Clean 6-Column Desktop Table */}
+                  <div className="hidden overflow-hidden rounded-[12px] border border-[#E3D5BE] bg-[#FFFFFF] shadow-[0_2px_10px_rgba(46,28,17,0.04)] md:block">
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-[14px]">
+                        <thead className="border-b border-[#E3D5BE] bg-[#FAF6EF] text-[12px] font-bold uppercase tracking-wide text-[#6B4A35]">
+                          <tr>
+                            <th className="px-4 py-3">Pass ID</th>
+                            <th className="px-4 py-3">Participant</th>
+                            <th className="px-4 py-3">College / Dept</th>
+                            <th className="px-4 py-3">Events</th>
+                            <th className="px-4 py-3">Date</th>
+                            <th className="px-4 py-3 text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#F0E6D6]">
+                          {sortedRegistrations.map((reg) => (
+                            <tr key={reg.id} className="transition-colors hover:bg-[#FDFAF5]">
+                              <td className="whitespace-nowrap px-4 py-3.5 font-mono text-[13px] font-bold text-[#7A1620]">
+                                {reg.ticketId}
+                              </td>
+                              <td className="px-4 py-3.5">
+                                <div className="font-semibold text-[#2E1C11]">{reg.fullName}</div>
+                                <div className="text-[12.5px] text-[#5C3D2E]">{reg.email}</div>
+                                {reg.phone && (
+                                  <div className="text-[12px] text-[#7A5A46]">{reg.phone}</div>
+                                )}
+                              </td>
+                              <td className="px-4 py-3.5">
+                                <div className="max-w-[220px] truncate font-medium text-[#2E1C11]">
+                                  {reg.college || reg.department || '—'}
+                                </div>
+                                <div className="text-[12px] text-[#7A5A46]">
+                                  {reg.yearOrRole || '—'}
+                                  {reg.college && reg.department ? ` · ${reg.department}` : ''}
+                                </div>
+                              </td>
+                              <td className="px-4 py-3.5">
+                                <div className="flex max-w-[240px] flex-wrap gap-1">
+                                  {reg.eventDetails?.length > 0 ? (
+                                    reg.eventDetails.map((ev) => (
+                                      <span
+                                        key={ev.id}
+                                        className="rounded-[5px] bg-[#FCEEEF] px-2 py-0.5 text-[12px] font-semibold text-[#7A1620]"
+                                      >
+                                        {ev.name}
+                                      </span>
+                                    ))
+                                  ) : (
+                                    <span className="text-[12px] italic text-[#9B7E68]">
+                                      No active event
+                                    </span>
+                                  )}
+                                </div>
+                                {(reg.teamName || reg.teamMembers?.length > 0) && (
+                                  <div className="mt-1 max-w-[240px] truncate text-[12px] text-[#6B4A35]">
+                                    Team: {reg.teamName || reg.teamMembers.join(', ')}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="whitespace-nowrap px-4 py-3.5 text-[13px] text-[#6B4A35]">
+                                {reg.registeredAt
+                                  ? new Date(reg.registeredAt).toLocaleDateString('en-IN', {
+                                      day: '2-digit',
+                                      month: 'short',
+                                    })
+                                  : '—'}
+                              </td>
+                              <td className="whitespace-nowrap px-4 py-3.5 text-right">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setViewingPass({
+                                        registration: reg,
+                                        registeredEvents: reg.eventDetails || [],
+                                      })
+                                    }
+                                    className="ui-transition inline-flex items-center gap-1 rounded-[7px] border border-[#D4A017]/55 bg-[#FEF5D6] px-2.5 py-1.5 text-[12.5px] font-semibold text-[#5E3E04] hover:bg-[#F4D160] cursor-pointer"
+                                  >
+                                    <Ticket className="h-3.5 w-3.5" />
+                                    <span>Pass</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => requestDeleteRegistration(reg)}
+                                    aria-label={`Remove ${reg.fullName}`}
+                                    title="Remove registration"
+                                    className="ui-transition flex h-8 w-8 items-center justify-center rounded-[7px] border border-[#D9C7AC] bg-[#FFFFFF] text-[#7A5A46] hover:border-[#7A1620] hover:bg-[#FCEEEF] hover:text-[#7A1620] cursor-pointer"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </>
+              )}
+            </motion.section>
+          )}
+        </AnimatePresence>
       </main>
 
+      {/* Modals */}
       <AnimatePresence>
         {editingEvent && (
           <EditEventModal
             event={editingEvent}
             onClose={() => setEditingEvent(null)}
             onSave={handleEventSaved}
+            onDeleteRequest={(ev) => {
+              const live = events.find((item) => item.id === ev.id) || ev;
+              requestDeleteEvent(live);
+            }}
           />
         )}
       </AnimatePresence>
@@ -1057,264 +1454,21 @@ export default function AdminDashboard({ onBackToSite }) {
       </AnimatePresence>
 
       <AnimatePresence>
-        {inspectingPayment && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setInspectingPayment(null)}
-              className="fixed inset-0 bg-[#080C1B]/80 backdrop-blur-xs"
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.97, y: 12 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.97, y: 12 }}
-              transition={{ duration: 0.18 }}
-              className="relative z-10 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-[10px] border border-[#27314D] bg-[#121A2E] p-6 text-[#F5F1E6] shadow-2xl"
-            >
-            <button
-              type="button"
-              onClick={() => setInspectingPayment(null)}
-              aria-label="Close payment inspection"
-              className="ui-transition absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-[6px] border border-[#27314D] bg-[#0B1020] text-[#A9B0C3] hover:border-[#C9A24A] hover:text-[#F5F1E6] cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
-
-            <div className="mb-4 pr-8">
-              <div className="text-[12px] font-semibold text-[#C9A24A]">
-                {inspectingPayment.ticketId}
-              </div>
-              <h3 className="font-royal-serif text-[24px] font-bold text-[#F5F1E6]">
-                Payment Verification
-              </h3>
-              <p className="text-[13px] text-[#A9B0C3]">
-                {inspectingPayment.fullName} · {inspectingPayment.college}
-              </p>
-            </div>
-
-            <div className="mb-4 grid grid-cols-2 gap-3 rounded-[8px] border border-[#27314D] bg-[#0B1020] p-3.5 text-[13px]">
-              <div>
-                <span className="block text-[11px] text-[#7C859E]">Fee Amount</span>
-                <span className="font-bold text-[#C9A24A]">
-                  ₹{inspectingPayment.paymentAmount ?? 100}
-                </span>
-              </div>
-              <div>
-                <span className="block text-[11px] text-[#7C859E]">Status</span>
-                <div className="mt-0.5">
-                  <PaymentStatusBadge status={inspectingPayment.paymentStatus} />
-                </div>
-              </div>
-              <div className="col-span-2">
-                <span className="block text-[11px] text-[#7C859E]">Transaction ID / UTR</span>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="break-all font-mono font-semibold text-[#F5F1E6]">
-                    {inspectingPayment.transactionId || '—'}
-                  </span>
-                  {inspectingPayment.ocrVerified && (
-                    <span className="inline-flex items-center gap-1 rounded-[4px] border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">
-                      <ShieldCheck className="h-3 w-3" />
-                      Screenshot Match Verified
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {inspectingPayment.paymentScreenshotUrl ? (
-              <div className="mb-5 overflow-hidden rounded-[8px] border border-[#27314D] bg-[#0B1020] p-2">
-                <img
-                  src={inspectingPayment.paymentScreenshotUrl}
-                  alt="Delegate payment screenshot"
-                  className="mx-auto max-h-80 w-auto rounded-[4px] object-contain"
-                />
-              </div>
-            ) : (
-              <div className="mb-5 rounded-[8px] border border-dashed border-[#27314D] bg-[#0B1020] p-6 text-center text-[13px] italic text-[#7C859E]">
-                No screenshot uploaded.
-              </div>
-            )}
-
-            <div className="grid grid-cols-3 gap-2.5">
-              <button
-                type="button"
-                disabled={updatingPayment}
-                onClick={() => handleUpdatePaymentStatus(inspectingPayment.id, 'Verified')}
-                className="ui-transition inline-flex h-10 items-center justify-center gap-1.5 rounded-[6px] border border-emerald-500/40 bg-emerald-500/15 px-3 text-[13px] font-semibold text-emerald-300 hover:bg-emerald-500/25 disabled:opacity-50 cursor-pointer"
-              >
-                <CheckCircle2 className="h-4 w-4" />
-                <span>Verify</span>
-              </button>
-              <button
-                type="button"
-                disabled={updatingPayment}
-                onClick={() =>
-                  handleUpdatePaymentStatus(inspectingPayment.id, 'Pending Verification')
-                }
-                className="ui-transition inline-flex h-10 items-center justify-center gap-1.5 rounded-[6px] border border-amber-400/40 bg-amber-400/15 px-3 text-[13px] font-semibold text-amber-300 hover:bg-amber-400/25 disabled:opacity-50 cursor-pointer"
-              >
-                <Clock className="h-4 w-4" />
-                <span>Pending</span>
-              </button>
-              <button
-                type="button"
-                disabled={updatingPayment}
-                onClick={() => handleUpdatePaymentStatus(inspectingPayment.id, 'Rejected')}
-                className="ui-transition inline-flex h-10 items-center justify-center gap-1.5 rounded-[6px] border border-rose-500/40 bg-rose-500/15 px-3 text-[13px] font-semibold text-rose-300 hover:bg-rose-500/25 disabled:opacity-50 cursor-pointer"
-              >
-                <XCircle className="h-4 w-4" />
-                <span>Reject</span>
-              </button>
-            </div>
-            </motion.div>
-          </div>
+        {confirmState && (
+          <ConfirmModal
+            config={confirmState}
+            busy={confirmBusy}
+            onCancel={() => (confirmBusy ? undefined : setConfirmState(null))}
+            onConfirm={handleConfirmAction}
+          />
         )}
       </AnimatePresence>
 
-      <AnimatePresence>
-        {paymentSettingsOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-4">
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setPaymentSettingsOpen(false)}
-              className="fixed inset-0 bg-[#080C1B]/80 backdrop-blur-xs"
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.97, y: 12 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.97, y: 12 }}
-              transition={{ duration: 0.18 }}
-              className="relative z-10 max-h-[90vh] w-full max-w-md overflow-y-auto rounded-[10px] border border-[#27314D] bg-[#121A2E] p-6 text-[#F5F1E6] shadow-2xl"
-            >
-            <button
-              type="button"
-              onClick={() => setPaymentSettingsOpen(false)}
-              aria-label="Close payment settings"
-              className="ui-transition absolute right-4 top-4 flex h-8 w-8 items-center justify-center rounded-[6px] border border-[#27314D] bg-[#0B1020] text-[#A9B0C3] hover:border-[#C9A24A] hover:text-[#F5F1E6] cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
-
-            <h3 className="font-royal-serif text-[24px] font-bold text-[#F5F1E6]">
-              UPI &amp; QR Settings
-            </h3>
-            <p className="mt-1 text-[13px] text-[#A9B0C3]">
-              Leave blank to keep UPI &amp; QR hidden until ready, or set your UPI ID / QR code image here.
-            </p>
-
-            {paymentConfigNotice && (
-              <div className="mt-3 rounded-[6px] border border-[#C9A24A]/40 bg-[#C9A24A]/10 px-3 py-2 text-[13px] text-[#F5EEDB]">
-                {paymentConfigNotice}
-              </div>
-            )}
-
-            <form onSubmit={handleSavePaymentConfig} className="mt-4 space-y-4">
-              <div>
-                <label htmlFor="cfg-upiId" className="mb-1 block text-[13px] font-semibold text-[#A9B0C3]">
-                  UPI ID (optional)
-                </label>
-                <input
-                  id="cfg-upiId"
-                  type="text"
-                  value={paymentConfigForm.upiId}
-                  onChange={(e) =>
-                    setPaymentConfigForm((prev) => ({ ...prev, upiId: e.target.value }))
-                  }
-                  placeholder="Leave blank for now"
-                  className="w-full rounded-[6px] border border-[#27314D] bg-[#0B1020] px-3.5 py-2.5 text-[14px] text-[#F5F1E6] placeholder-[#7C859E] outline-none focus:border-[#C9A24A]"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="cfg-fee" className="mb-1 block text-[13px] font-semibold text-[#A9B0C3]">
-                  Fee per member (₹)
-                </label>
-                <input
-                  id="cfg-fee"
-                  type="number"
-                  min="1"
-                  value={paymentConfigForm.feePerMember}
-                  onChange={(e) =>
-                    setPaymentConfigForm((prev) => ({ ...prev, feePerMember: e.target.value }))
-                  }
-                  className="w-full rounded-[6px] border border-[#27314D] bg-[#0B1020] px-3.5 py-2.5 text-[14px] text-[#F5F1E6] outline-none focus:border-[#C9A24A]"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="cfg-qrUpload" className="mb-1 block text-[13px] font-semibold text-[#A9B0C3]">
-                  Custom QR Code Image (optional)
-                </label>
-                <input
-                  id="cfg-qrUpload"
-                  type="file"
-                  accept="image/jpeg,image/png"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                      setPaymentConfigForm((prev) => ({
-                        ...prev,
-                        qrCodeDataUrl: reader.result,
-                        clearQr: false,
-                      }));
-                    };
-                    reader.readAsDataURL(file);
-                  }}
-                  className="block w-full text-[13px] text-[#A9B0C3] file:mr-3 file:rounded-[5px] file:border file:border-[#27314D] file:bg-[#0B1020] file:px-3 file:py-1.5 file:text-[13px] file:font-semibold file:text-[#C9A24A]"
-                />
-
-                {(paymentConfigForm.qrCodeDataUrl ||
-                  (paymentConfigForm.qrCodeUrl && !paymentConfigForm.clearQr)) && (
-                  <div className="mt-2.5 flex items-center justify-between rounded-[6px] border border-[#27314D] bg-[#0B1020] p-2.5">
-                    <img
-                      src={paymentConfigForm.qrCodeDataUrl || paymentConfigForm.qrCodeUrl}
-                      alt="Configured payment QR preview"
-                      className="h-14 w-14 rounded-[4px] bg-white object-contain p-1"
-                    />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPaymentConfigForm((prev) => ({
-                          ...prev,
-                          qrCodeDataUrl: '',
-                          clearQr: true,
-                        }))
-                      }
-                      className="text-[12px] font-semibold text-rose-400 hover:underline cursor-pointer"
-                    >
-                      Remove QR
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              <div className="flex justify-end gap-2 border-t border-[#27314D] pt-4">
-                <button
-                  type="button"
-                  onClick={() => setPaymentSettingsOpen(false)}
-                  className="rounded-[6px] border border-[#27314D] bg-[#0B1020] px-4 py-2 text-[13px] font-semibold text-[#A9B0C3] hover:text-[#F5F1E6] cursor-pointer"
-                >
-                  Close
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingPaymentConfig}
-                  className="rounded-[6px] bg-[#C9A24A] px-5 py-2 text-[13px] font-semibold text-[#0B1020] hover:bg-[#DDB963] disabled:opacity-50 cursor-pointer"
-                >
-                  {savingPaymentConfig ? 'Saving...' : 'Save settings'}
-                </button>
-              </div>
-            </form>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+      <ToastViewport
+        toasts={toasts}
+        onDismiss={dismissToast}
+        onDownload={(url, filename) => downloadFileFromUrl(url, filename, `toast-${filename}`)}
+      />
     </div>
   );
 }

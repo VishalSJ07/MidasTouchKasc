@@ -1,0 +1,12 @@
+pub mod admin_dashboard;
+pub mod delegate_pass_modal;
+pub mod desktop_dock;
+pub mod edit_event_modal;
+pub mod event_card;
+pub mod event_details_modal;
+pub mod footer;
+pub mod gallery_section;
+pub mod hero;
+pub mod institutional_header;
+pub mod navbar;
+pub mod registration_form;

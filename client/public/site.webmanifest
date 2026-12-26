@@ -1,0 +1,17 @@
+{
+  "name": "Midas Touch '27 — KASC Coimbatore",
+  "short_name": "Midas Touch '27",
+  "description": "National level inter-collegiate conclave by the PG Department of English, Kongunadu Arts and Science College (Autonomous), Coimbatore.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0B1124",
+  "theme_color": "#581219",
+  "icons": [
+    {
+      "src": "assets/midas-touch-logo.webp",
+      "sizes": "640x640",
+      "type": "image/webp",
+      "purpose": "any maskable"
+    }
+  ]
+}

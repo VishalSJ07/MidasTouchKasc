@@ -14,7 +14,6 @@ import {
   Users,
   Trophy,
   User,
-  CreditCard,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 
@@ -65,32 +64,6 @@ export default function DelegatePassModal({ data, onClose }) {
       : registration.gender === 'F'
       ? 'Female (F)'
       : registration.gender || '';
-  const paymentStatus =
-    registration.paymentStatus ||
-    (registration.transactionId || registration.paymentScreenshotUrl
-      ? 'Pending Verification'
-      : '');
-  const isFreeEvent =
-    paymentStatus === 'Free / Exempt' ||
-    (registration.paymentAmount !== undefined &&
-      registration.paymentAmount !== null &&
-      Number(registration.paymentAmount) === 0 &&
-      !registration.transactionId);
-  const showPaymentDetails =
-    !isFreeEvent &&
-    Boolean(
-      (registration.paymentAmount !== undefined &&
-        registration.paymentAmount !== null &&
-        Number(registration.paymentAmount) > 0) ||
-        registration.transactionId ||
-        (paymentStatus && paymentStatus !== 'Not Recorded' && paymentStatus !== 'Free / Exempt')
-    );
-  const paymentBadgeClasses =
-    paymentStatus === 'Verified'
-      ? 'border-[#34A853]/40 bg-[#E6F7EC] text-[#166534]'
-      : paymentStatus === 'Rejected'
-      ? 'border-[#DC2626]/40 bg-[#FEE2E2] text-[#991B1B]'
-      : 'border-[#D97706]/40 bg-[#FEF3C7] text-[#92400E]';
   const teammates = Array.isArray(registration.teamMembers)
     ? registration.teamMembers.filter(Boolean)
     : [];
@@ -121,7 +94,7 @@ export default function DelegatePassModal({ data, onClose }) {
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={onClose}
-        className="fixed inset-0 bg-[#080C1B]/80 backdrop-blur-xs print:hidden"
+        className="fixed inset-0 bg-[#080C1B]/80 print:hidden"
       />
 
       <motion.div
@@ -164,10 +137,11 @@ export default function DelegatePassModal({ data, onClose }) {
             <div className="mb-3 flex flex-wrap items-start justify-between gap-2.5 border-b border-[#D8C8A6] pb-3">
               <div className="flex items-center gap-3">
                 <img
-                  src={`${import.meta.env.BASE_URL}assets/midas-touch-logo.png`}
+                  src={`${import.meta.env.BASE_URL}assets/midas-touch-logo.webp`}
                   alt="Midas Touch crest"
                   width={52}
                   height={52}
+                  decoding="async"
                   className="h-12 w-12 shrink-0 rounded-full object-contain drop-shadow-xs sm:h-[52px] sm:w-[52px]"
                 />
                 <div>
@@ -272,47 +246,6 @@ export default function DelegatePassModal({ data, onClose }) {
                 <div className="font-semibold text-[#241914]">{registeredDateLabel}</div>
               </div>
             </div>
-
-            {/* Payment Details (omitted for free events) */}
-            {showPaymentDetails && (
-              <div className="mb-3 rounded-[5px] border border-[#D4C39D] bg-[#FFFDF8] p-3">
-                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-[12px] font-bold text-[#7A1620]">
-                    <CreditCard className="h-4 w-4" />
-                    <span>Payment Details</span>
-                  </div>
-                  {paymentStatus && (
-                    <span
-                      className={`rounded-[4px] border px-2.5 py-0.5 text-[11px] font-bold ${paymentBadgeClasses}`}
-                    >
-                      {paymentStatus}
-                    </span>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 gap-2 text-[12px] sm:grid-cols-2">
-                  <div>
-                    <span className="text-[11px] font-semibold text-[#5C4B3B] block">Amount</span>
-                    <span className="font-bold text-[#241914]">
-                      ₹{registration.paymentAmount ?? 100}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[11px] font-semibold text-[#5C4B3B] block">
-                      Transaction ID / UTR
-                    </span>
-                    <span className="break-all font-semibold text-[#241914]">
-                      {registration.transactionId || '—'}
-                    </span>
-                    {registration.ocrVerified && (
-                      <span className="mt-0.5 block text-[11px] font-semibold text-[#166534]">
-                        ✓ Matched with uploaded screenshot
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
 
             {/* Team & Teammates Section */}
             {hasTeamInfo && (

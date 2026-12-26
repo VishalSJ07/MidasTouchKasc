@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+
+    <title>Midas Touch '27 — National Inter-Collegiate Conclave | Kongunadu Arts and Science College</title>
+    <meta
+      name="description"
+      content="Midas Touch '27 is a national level inter-collegiate talent conclave hosted by the PG Department of English, Kongunadu Arts and Science College (Autonomous), Coimbatore in March 2027. Explore events, rules, schedule, and register online for your delegate pass."
+    />
+    <meta
+      name="keywords"
+      content="Midas Touch 2027, Midas Touch '27, Kongunadu Arts and Science College, KASC Coimbatore, inter-collegiate conclave, PG Department of English, college fest Coimbatore, literary drama cultural events, Rolling Championship Trophy"
+    />
+    <meta name="author" content="PG Department of English, Kongunadu Arts and Science College (Autonomous)" />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+    <meta name="theme-color" content="#581219" />
+    <meta name="geo.region" content="IN-TN" />
+    <meta name="geo.placename" content="Coimbatore, Tamil Nadu" />
+
+    <!-- Icons & Web App Manifest (WebP optimized) -->
+    <link rel="icon" type="image/webp" href="assets/midas-touch-logo.webp" />
+    <link rel="apple-touch-icon" href="assets/midas-touch-logo.webp" />
+    <link rel="manifest" href="site.webmanifest" />
+
+    <!-- Open Graph / Social Sharing -->
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="en_IN" />
+    <meta property="og:site_name" content="Midas Touch '27 — KASC" />
+    <meta property="og:title" content="Midas Touch '27 — National Inter-Collegiate Conclave" />
+    <meta
+      property="og:description"
+      content="Compete for the Rolling Championship Trophy in March 2027 at Kongunadu Arts and Science College (Autonomous), Coimbatore. Register online and receive your official delegate pass."
+    />
+    <meta property="og:image" content="assets/og-image.webp" />
+    <meta property="og:image:type" content="image/webp" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Midas Touch '27 official crest — Kongunadu Arts and Science College, Coimbatore" />
+
+    <!-- Twitter / X Cards -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Midas Touch '27 — National Inter-Collegiate Conclave" />
+    <meta
+      name="twitter:description"
+      content="National level inter-collegiate talent conclave by the PG Department of English, KASC Coimbatore. March 2027."
+    />
+    <meta name="twitter:image" content="assets/og-image.webp" />
+    <meta name="twitter:image:alt" content="Midas Touch '27 official crest" />
+
+    <!-- Preload Above-the-Fold WebP Crest for Faster LCP -->
+    <link rel="preload" as="image" type="image/webp" href="assets/midas-touch-logo.webp" fetchpriority="high" />
+
+    <!-- Royal Manuscript Typography -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,600&family=Source+Sans+3:wght@400;500;600;700&family=UnifrakturMaguntia&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- Structured Data (JSON-LD) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "Event",
+        "name": "Midas Touch '27 — National Level Inter-Collegiate Conclave",
+        "description": "A national level inter-collegiate talent conclave organized by the PG Department of English, Kongunadu Arts and Science College (Autonomous), Coimbatore.",
+        "startDate": "2027-03",
+        "eventStatus": "https://schema.org/EventScheduled",
+        "eventAttendanceMode": "https://schema.org/OfflineEventAttendanceMode",
+        "image": "assets/og-image.webp",
+        "location": {
+          "@type": "Place",
+          "name": "Kongunadu Arts and Science College (Autonomous)",
+          "address": {
+            "@type": "PostalAddress",
+            "streetAddress": "G.N. Mills Post, Mettupalayam Road",
+            "addressLocality": "Coimbatore",
+            "addressRegion": "Tamil Nadu",
+            "postalCode": "641029",
+            "addressCountry": "IN"
+          }
+        },
+        "organizer": {
+          "@type": "CollegeOrUniversity",
+          "name": "Kongunadu Arts and Science College (Autonomous)",
+          "department": "PG Department of English",
+          "email": "info@kongunaducollege.ac.in",
+          "telephone": "+91-422-2642095"
+        }
+      }
+    </script>
+
+    <!-- Trunk asset pipeline: Tailwind CSS v4 + static assets + Rust WASM -->
+    <link data-trunk rel="tailwind-css" href="src/input.css" />
+    <link data-trunk rel="copy-dir" href="public/assets" />
+    <link data-trunk rel="copy-file" href="public/site.webmanifest" />
+    <link data-trunk rel="copy-file" href="public/favicon.svg" />
+    <link data-trunk rel="copy-file" href="public/icons.svg" />
+    <link data-trunk rel="rust" data-wasm-opt="z" />
+
+    <!-- Minimal Royal Preloader (renders immediately before CSS/WASM finish loading) -->
+    <style>
+      #mt-preloader {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        background-color: #0B1124;
+        background-image: radial-gradient(circle at 50% 48%, rgba(201, 162, 74, 0.14) 0%, rgba(11, 17, 36, 0) 44%);
+        opacity: 1;
+        transition: opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1), transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+
+      #mt-preloader.is-hidden {
+        opacity: 0;
+        transform: scale(1.025);
+        pointer-events: none;
+      }
+
+      .mt-loader-emblem {
+        position: relative;
+        width: 96px;
+        height: 96px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .mt-loader-ring {
+        position: absolute;
+        inset: 0;
+        border-radius: 9999px;
+        border: 1.5px solid rgba(201, 162, 74, 0.22);
+        border-top-color: #E4C26B;
+        border-right-color: rgba(228, 194, 107, 0.42);
+        animation: mt-loader-spin 1.05s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+      }
+
+      .mt-loader-logo {
+        position: relative;
+        width: 76px;
+        height: 76px;
+        border-radius: 9999px;
+        object-fit: contain;
+        filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.55));
+        user-select: none;
+        animation: mt-loader-pulse 1.9s ease-in-out infinite;
+      }
+
+      .mt-loader-label {
+        margin: 0;
+        font-family: 'Cormorant Garamond', Georgia, serif;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+        color: rgba(228, 194, 107, 0.88);
+        user-select: none;
+      }
+
+      @keyframes mt-loader-spin {
+        to { transform: rotate(360deg); }
+      }
+
+      @keyframes mt-loader-pulse {
+        0%, 100% { transform: scale(1); opacity: 0.92; }
+        50% { transform: scale(1.045); opacity: 1; }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        #mt-preloader {
+          transition: opacity 0.15s ease;
+        }
+        .mt-loader-ring,
+        .mt-loader-logo {
+          animation: none;
+        }
+      }
+
+      @media print {
+        #mt-preloader {
+          display: none !important;
+        }
+      }
+    </style>
+    <noscript>
+      <style>
+        #mt-preloader { display: none !important; }
+      </style>
+    </noscript>
+  </head>
+  <body>
+    <div id="mt-preloader" role="status" aria-label="Loading Midas Touch '27">
+      <div class="mt-loader-emblem" aria-hidden="true">
+        <div class="mt-loader-ring"></div>
+        <img
+          class="mt-loader-logo"
+          src="assets/midas-touch-logo.webp"
+          alt=""
+          width="76"
+          height="76"
+          decoding="async"
+          fetchpriority="high"
+        />
+      </div>
+      <p class="mt-loader-label">Midas Touch &rsquo;27</p>
+    </div>
+    <script>
+      (function () {
+        var el = document.getElementById('mt-preloader');
+        if (!el) return;
+        var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        var minMs = reduced ? 0 : 520;
+        var start = (window.performance && performance.now) ? performance.now() : Date.now();
+        var done = false;
+
+        function removeLoader() {
+          if (el && el.parentNode) el.parentNode.removeChild(el);
+        }
+
+        function hideNow() {
+          if (done) return;
+          done = true;
+          el.classList.add('is-hidden');
+          el.setAttribute('aria-hidden', 'true');
+          el.addEventListener('transitionend', removeLoader, { once: true });
+          window.setTimeout(removeLoader, reduced ? 200 : 450);
+        }
+
+        window.__mtHidePreloader = function () {
+          if (done) return;
+          var now = (window.performance && performance.now) ? performance.now() : Date.now();
+          var remaining = Math.max(0, minMs - (now - start));
+          window.setTimeout(hideNow, remaining);
+        };
+
+        window.setTimeout(hideNow, 3500);
+      })();
+    </script>
+    <noscript>
+      Midas Touch '27 — National level inter-collegiate conclave organized by the PG Department of English, Kongunadu Arts and Science College (Autonomous), Coimbatore. Please enable JavaScript / WebAssembly to view events and register online.
+    </noscript>
+  </body>
+</html>

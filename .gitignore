@@ -4,6 +4,9 @@ node_modules/
 # Build outputs
 client/dist/
 client/dist-ssr/
+client-rs/dist/
+client-rs/target/
+server-rs/target/
 
 # Logs
 logs/

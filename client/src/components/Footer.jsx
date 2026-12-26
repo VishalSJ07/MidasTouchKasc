@@ -1,14 +1,15 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 
-export default function Footer() {
+export default function Footer({ topColor = '#E8DAC0' }) {
   return (
     <footer className="relative bg-[#101422] text-[#CBD2E4]">
-      {/* Castle Battlement Crenellations Stepping Up into Parchment */}
+      {/* Castle Battlement Crenellations Stepping Up into Preceding Section */}
       <div
         aria-hidden="true"
-        className="h-5 w-full bg-[#E8DAC0]"
+        className="h-5 w-full"
         style={{
+          backgroundColor: topColor,
           backgroundImage:
             'repeating-linear-gradient(90deg, #101422 0 42px, transparent 42px 84px)',
         }}
@@ -19,28 +20,30 @@ export default function Footer() {
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, amount: 0.2 }}
         transition={{ duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
-        className="site-container py-12"
+        className="site-container py-10 sm:py-12 md:pb-32"
       >
-        <div className="grid grid-cols-1 gap-10 md:grid-cols-12">
+        <div className="grid grid-cols-1 gap-8 md:grid-cols-12 md:gap-10">
           {/* College Identity */}
           <div className="flex items-start gap-3.5 md:col-span-5">
             <div className="flex shrink-0 items-center gap-2">
               <div className="rounded-full border border-[#C9A24A]/70 bg-[#FAF7F0] p-1">
                 <img
-                  src={`${import.meta.env.BASE_URL}assets/kasc-crest.png`}
+                  src={`${import.meta.env.BASE_URL}assets/kasc-crest.webp`}
                   alt="Kongunadu Arts and Science College crest"
                   width={52}
                   height={52}
                   loading="lazy"
+                  decoding="async"
                   className="h-12 w-12 object-contain mix-blend-multiply"
                 />
               </div>
               <img
-                src={`${import.meta.env.BASE_URL}assets/midas-touch-logo.png`}
+                src={`${import.meta.env.BASE_URL}assets/midas-touch-logo.webp`}
                 alt="Midas Touch logo"
                 width={56}
                 height={56}
                 loading="lazy"
+                decoding="async"
                 className="h-13 w-13 shrink-0 rounded-full object-contain"
               />
             </div>
@@ -116,7 +119,7 @@ export default function Footer() {
           </div>
         </div>
 
-        <div className="mt-10 border-t border-[#232B45] pt-6 text-center text-[13px] text-[#8E96AD]">
+        <div className="mt-8 border-t border-[#232B45] pt-5 text-center text-[12.5px] text-[#8E96AD] sm:mt-10 sm:pt-6 sm:text-[13px]">
           © 2027 Kongunadu Arts and Science College (Autonomous). All rights reserved.
         </div>
       </motion.div>

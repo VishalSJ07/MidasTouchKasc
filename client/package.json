@@ -13,6 +13,7 @@
     "axios": "^1.21.1",
     "canvas-confetti": "^1.9.4",
     "framer-motion": "^14.14.0",
+    "liquid-glass-react": "^1.1.1",
     "lucide-react": "^1.74.0",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",

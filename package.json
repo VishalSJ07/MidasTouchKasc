@@ -3,13 +3,21 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "concurrently \"npm run server:dev\" \"npm run client:dev\"",
+    "dev": "concurrently \"npm run server:rs\" \"npm run client:rs:dev\"",
+    "dev:react": "concurrently \"npm run server:rs\" \"npm run client:dev\"",
+    "dev:node": "concurrently \"npm run server:dev\" \"npm run client:dev\"",
     "client:dev": "npm run dev --prefix client",
     "client:build": "npm run build --prefix client",
+    "client:rs:dev": "trunk serve --config client-rs/Trunk.toml",
+    "client:rs:build": "trunk build --release --config client-rs/Trunk.toml",
     "server:dev": "npm run dev --prefix server",
     "server:start": "npm run start --prefix server",
-    "build": "npm run client:build",
-    "start": "node server/server.js"
+    "server:node": "node server/server.js",
+    "server:rs:build": "cargo build --release --manifest-path server-rs/Cargo.toml",
+    "server:rs": "server-rs\\target\\release\\midas-touch-server.exe",
+    "build": "npm run client:rs:build && npm run server:rs:build",
+    "build:react": "npm run client:build && npm run server:rs:build",
+    "start": "server-rs\\target\\release\\midas-touch-server.exe"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

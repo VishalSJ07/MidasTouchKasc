@@ -1,0 +1,152 @@
+{
+  "folders": [
+    {
+      "name": "Midas Touch (Root)",
+      "path": "."
+    },
+    {
+      "name": "Client (React + Vite)",
+      "path": "client"
+    },
+    {
+      "name": "Server (Express API)",
+      "path": "server"
+    }
+  ],
+  "settings": {
+    "editor.tabSize": 2,
+    "editor.insertSpaces": true,
+    "files.eol": "\n",
+    "css.lint.unknownAtRules": "ignore",
+    "search.exclude": {
+      "**/node_modules": true,
+      "**/dist": true,
+      "**/package-lock.json": true
+    },
+    "tailwindCSS.files.exclude": [
+      "**/.git/**",
+      "**/node_modules/**",
+      "**/dist/**"
+    ]
+  },
+  "tasks": {
+    "version": "2.0.0",
+    "tasks": [
+      {
+        "label": "Dev: Full Stack (Client + Server)",
+        "type": "shell",
+        "command": "npm run dev",
+        "options": {
+          "cwd": "${workspaceFolder:Midas Touch (Root)}"
+        },
+        "isBackground": true,
+        "problemMatcher": [],
+        "presentation": {
+          "reveal": "always",
+          "panel": "dedicated"
+        }
+      },
+      {
+        "label": "Dev: Client (Vite :3000)",
+        "type": "shell",
+        "command": "npm run dev",
+        "options": {
+          "cwd": "${workspaceFolder:Client (React + Vite)}"
+        },
+        "isBackground": true,
+        "problemMatcher": [],
+        "presentation": {
+          "reveal": "always",
+          "panel": "dedicated"
+        }
+      },
+      {
+        "label": "Dev: Server (Express :5000)",
+        "type": "shell",
+        "command": "npm run dev",
+        "options": {
+          "cwd": "${workspaceFolder:Server (Express API)}"
+        },
+        "isBackground": true,
+        "problemMatcher": [],
+        "presentation": {
+          "reveal": "always",
+          "panel": "dedicated"
+        }
+      },
+      {
+        "label": "Build: Client (Production)",
+        "type": "shell",
+        "command": "npm run build",
+        "options": {
+          "cwd": "${workspaceFolder:Midas Touch (Root)}"
+        },
+        "group": {
+          "kind": "build",
+          "isDefault": true
+        },
+        "problemMatcher": []
+      },
+      {
+        "label": "Lint: Client (Oxlint)",
+        "type": "shell",
+        "command": "npm run lint",
+        "options": {
+          "cwd": "${workspaceFolder:Client (React + Vite)}"
+        },
+        "group": "test",
+        "problemMatcher": []
+      },
+      {
+        "label": "Start: Production Server (:5000)",
+        "type": "shell",
+        "command": "npm start",
+        "options": {
+          "cwd": "${workspaceFolder:Midas Touch (Root)}"
+        },
+        "isBackground": true,
+        "problemMatcher": [],
+        "presentation": {
+          "reveal": "always",
+          "panel": "dedicated"
+        }
+      }
+    ]
+  },
+  "launch": {
+    "version": "0.2.0",
+    "configurations": [
+      {
+        "name": "Debug Server (Express :5000)",
+        "type": "node",
+        "request": "launch",
+        "program": "${workspaceFolder:Server (Express API)}/server.js",
+        "cwd": "${workspaceFolder:Server (Express API)}",
+        "console": "integratedTerminal",
+        "skipFiles": [
+          "<node_internals>/**"
+        ]
+      },
+      {
+        "name": "Debug Client (Chrome @ :3000)",
+        "type": "chrome",
+        "request": "launch",
+        "url": "http://localhost:3000",
+        "webRoot": "${workspaceFolder:Client (React + Vite)}/src"
+      },
+      {
+        "name": "Debug Production App (Chrome @ :5000)",
+        "type": "chrome",
+        "request": "launch",
+        "url": "http://localhost:5000",
+        "webRoot": "${workspaceFolder:Client (React + Vite)}/src"
+      }
+    ]
+  },
+  "extensions": {
+    "recommendations": [
+      "bradlc.vscode-tailwindcss",
+      "oxc.oxc-vscode"
+    ]
+  }
+}

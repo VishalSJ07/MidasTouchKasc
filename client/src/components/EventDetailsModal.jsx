@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Calendar, Clock, MapPin, Users, Trophy, Phone, ArrowRight, User, ShieldCheck, IndianRupee } from 'lucide-react';
+import { X, Calendar, Clock, MapPin, Users, Trophy, Phone, ArrowRight, User, ShieldCheck } from 'lucide-react';
 import { motion } from 'framer-motion';
 
 export default function EventDetailsModal({ event, onClose, onRegister }) {
@@ -8,16 +8,6 @@ export default function EventDetailsModal({ event, onClose, onRegister }) {
   const count = Number(event.registeredCount) || 0;
   const maxSeats = Number(event.maxSeats) || 50;
   const isFull = count >= maxSeats;
-  const feeAmount =
-    event.registrationFee !== undefined && event.registrationFee !== ''
-      ? Math.max(0, Number(event.registrationFee) || 0)
-      : 100;
-  const feeLabel =
-    feeAmount === 0
-      ? 'Free entry'
-      : event.feeType === 'flat'
-      ? `₹${feeAmount} / team`
-      : `₹${feeAmount} / member`;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4">
@@ -26,7 +16,7 @@ export default function EventDetailsModal({ event, onClose, onRegister }) {
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={onClose}
-        className="fixed inset-0 bg-[#080C1B]/80 backdrop-blur-xs"
+        className="fixed inset-0 bg-[#080C1B]/80"
       />
 
       <motion.div
@@ -34,20 +24,20 @@ export default function EventDetailsModal({ event, onClose, onRegister }) {
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.97, y: 12 }}
         transition={{ duration: 0.18 }}
-        className="relative z-10 flex max-h-[90vh] w-full max-w-xl flex-col rounded-[8px] border border-[#C9A24A] bg-[#EFE3CA] p-1.5 text-[#241914] shadow-2xl"
+        className="relative z-10 flex max-h-[92dvh] w-full max-w-xl flex-col rounded-[10px] border border-[#C9A24A] bg-[#EFE3CA] p-1 sm:rounded-[8px] sm:p-1.5 text-[#241914] shadow-2xl"
       >
-        <div className="relative min-h-0 flex-1 overflow-y-auto rounded-[6px] border border-[#B9A378] bg-[#F4EBDA] p-5 sm:p-7">
+        <div className="relative min-h-0 flex-1 overflow-y-auto rounded-[8px] border border-[#B9A378] bg-[#F4EBDA] p-4 sm:rounded-[6px] sm:p-7">
           <button
             type="button"
             onClick={onClose}
             aria-label="Close event rules"
-            className="ui-transition absolute right-5 top-5 flex h-8 w-8 items-center justify-center rounded-[5px] border border-[#B9A378] bg-[#EAE0C5] text-[#4C3D2E] hover:border-[#7A1620] hover:text-[#7A1620] cursor-pointer"
+            className="ui-transition absolute right-3.5 top-3.5 flex h-9 w-9 items-center justify-center rounded-[5px] border border-[#B9A378] bg-[#EAE0C5] text-[#4C3D2E] hover:border-[#7A1620] hover:text-[#7A1620] sm:right-5 sm:top-5 sm:h-8 sm:w-8 cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
 
-          <div className="mb-5 pr-8">
-            <div className="mb-2 flex items-center gap-2">
+          <div className="mb-4 pr-10 sm:mb-5">
+            <div className="mb-2 flex flex-wrap items-center gap-2">
               <span className="rounded-[4px] border border-[#7A1620]/30 bg-[#7A1620]/10 px-2.5 py-0.5 text-[12px] font-semibold text-[#7A1620]">
                 Event 0{event.eventNumber}
               </span>
@@ -55,7 +45,7 @@ export default function EventDetailsModal({ event, onClose, onRegister }) {
                 {event.category}
               </span>
             </div>
-            <h2 className="font-blackletter text-[32px] leading-tight text-[#7A1620]">
+            <h2 className="font-blackletter text-[26px] leading-tight text-[#7A1620] sm:text-[32px]">
               {event.name}
             </h2>
             {event.tagline && <p className="mt-1.5 text-[15px] text-[#5C4B3B]">{event.tagline}</p>}
@@ -96,17 +86,6 @@ export default function EventDetailsModal({ event, onClose, onRegister }) {
               </div>
               <div className="truncate font-semibold text-[#241914]">{event.teamType}</div>
             </div>
-            {feeAmount > 0 && (
-              <div className="col-span-2 rounded-[6px] border border-[#C9A24A]/60 bg-[#FAF4E6] p-3 sm:col-span-4">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-1 text-[12px] font-semibold text-[#5C4B3B]">
-                    <IndianRupee className="h-3.5 w-3.5 text-[#7A1620]" />
-                    <span>Registration fee</span>
-                  </span>
-                  <span className="text-[14px] font-bold text-[#7A1620]">{feeLabel}</span>
-                </div>
-              </div>
-            )}
           </div>
 
           <div className="mb-6">

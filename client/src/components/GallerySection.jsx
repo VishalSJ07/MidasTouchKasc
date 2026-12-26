@@ -1,208 +1,361 @@
-import React, { useState, useEffect } from 'react';
-import { Camera, X, ChevronLeft, ChevronRight } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  Camera,
+  X,
+  ChevronLeft,
+  ChevronRight,
+  Trophy,
+  Sparkles,
+  Building2,
+  Users,
+  Calendar,
+} from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
-// Populate `imageUrl` (e.g. '/assets/gallery-1.jpg') when photos are ready.
+// Populate `imageUrl` (e.g. '/assets/gallery-1.webp') when photos are ready.
 const GALLERY_ITEMS = [
   {
     id: 'gallery-1',
     number: '01',
     title: 'Grand Inauguration',
-    caption: 'Opening ceremony & lamp lighting at the Main Auditorium',
+    caption:
+      'Opening ceremony and lamp lighting welcoming inter-collegiate delegations to Midas Touch \'27 inside the Main Auditorium.',
     category: 'Ceremony',
+    tags: ['Ceremony', 'Day 1', 'Main Auditorium'],
+    Icon: Sparkles,
     imageUrl: '',
   },
   {
     id: 'gallery-2',
     number: '02',
     title: 'Technical & Hackathon Arena',
-    caption: 'Inter-collegiate coding, prototyping, and pitch sessions',
+    caption:
+      'Teams collaborate under the clock across coding sprints, rapid prototyping challenges, and live project showcases.',
     category: 'Technical',
+    tags: ['Technical', 'Day 2', 'Innovation Labs'],
+    Icon: Calendar,
     imageUrl: '',
   },
   {
     id: 'gallery-3',
     number: '03',
     title: 'Cultural & Stage Spotlight',
-    caption: 'Music, drama, and performing arts showcases on stage',
+    caption:
+      'Drama, literary performance, music, and stage craft lighting up the campus throughout the festival.',
     category: 'Cultural',
+    tags: ['Cultural', 'Stage Events', 'Drama'],
+    Icon: Camera,
     imageUrl: '',
   },
   {
     id: 'gallery-4',
     number: '04',
     title: 'Business & Debate Forum',
-    caption: 'Boardroom strategy, quiz rounds, and parliamentary debate',
+    caption:
+      'Boardroom strategy, quiz rounds, and parliamentary debate testing rhetoric, wit, and sharp thinking.',
     category: 'Conclave',
+    tags: ['Conclave', 'Debate', 'Quiz'],
+    Icon: Users,
     imageUrl: '',
   },
   {
     id: 'gallery-5',
     number: '05',
     title: 'Campus & Central Quad',
-    caption: 'Delegates gathering across Kongunadu Arts and Science College',
+    caption:
+      'Delegations gathering across the heritage lawns and courtyards of Kongunadu Arts and Science College, Coimbatore.',
     category: 'Campus',
+    tags: ['Campus', 'KASC', 'Coimbatore'],
+    Icon: Building2,
     imageUrl: '',
   },
   {
     id: 'gallery-6',
     number: '06',
     title: 'Rolling Championship Trophy',
-    caption: 'Valedictory gala and overall champions presentation',
+    caption:
+      'Valedictory gala celebrating standout performers and presenting the prestigious Rolling Championship Trophy.',
     category: 'Awards',
+    tags: ['Awards', 'Day 3', 'Valediction'],
+    Icon: Trophy,
     imageUrl: '',
   },
 ];
 
+function getRelativeOffset(index, current, total) {
+  let diff = index - current;
+  if (diff > total / 2) diff -= total;
+  if (diff < -total / 2) diff += total;
+  return diff;
+}
+
 export default function GallerySection() {
-  const [activeIndex, setActiveIndex] = useState(null);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [lightboxIndex, setLightboxIndex] = useState(null);
+  const touchStartX = useRef(null);
+
+  const total = GALLERY_ITEMS.length;
   const populatedItems = GALLERY_ITEMS.filter((item) => Boolean(item.imageUrl));
-  const activeItem = activeIndex !== null ? populatedItems[activeIndex] : null;
+  const activeLightboxItem = lightboxIndex !== null ? populatedItems[lightboxIndex] : null;
+
+  const goPrev = () => setCurrentIndex((prev) => (prev - 1 + total) % total);
+  const goNext = () => setCurrentIndex((prev) => (prev + 1) % total);
 
   useEffect(() => {
-    if (activeIndex === null) return undefined;
     const onKeyDown = (e) => {
-      if (e.key === 'Escape') setActiveIndex(null);
-      if (e.key === 'ArrowRight' && populatedItems.length > 1) {
-        setActiveIndex((prev) => (prev + 1) % populatedItems.length);
+      if (lightboxIndex !== null) {
+        if (e.key === 'Escape') setLightboxIndex(null);
+        if (e.key === 'ArrowRight' && populatedItems.length > 1) {
+          setLightboxIndex((prev) => (prev + 1) % populatedItems.length);
+        }
+        if (e.key === 'ArrowLeft' && populatedItems.length > 1) {
+          setLightboxIndex((prev) => (prev - 1 + populatedItems.length) % populatedItems.length);
+        }
+        return;
       }
-      if (e.key === 'ArrowLeft' && populatedItems.length > 1) {
-        setActiveIndex((prev) => (prev - 1 + populatedItems.length) % populatedItems.length);
+      if (e.key === 'ArrowRight') {
+        setCurrentIndex((prev) => (prev + 1) % total);
+      }
+      if (e.key === 'ArrowLeft') {
+        setCurrentIndex((prev) => (prev - 1 + total) % total);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeIndex, populatedItems.length]);
+  }, [lightboxIndex, populatedItems.length, total]);
 
-  const handleOpenItem = (item) => {
+  const handleOpenPhoto = (item) => {
     if (!item.imageUrl) return;
     const idx = populatedItems.findIndex((p) => p.id === item.id);
-    if (idx !== -1) setActiveIndex(idx);
+    if (idx !== -1) setLightboxIndex(idx);
+  };
+
+  const handleTouchStart = (e) => {
+    touchStartX.current = e.touches[0]?.clientX ?? null;
+  };
+
+  const handleTouchEnd = (e) => {
+    if (touchStartX.current === null) return;
+    const endX = e.changedTouches[0]?.clientX ?? touchStartX.current;
+    const delta = endX - touchStartX.current;
+    touchStartX.current = null;
+    if (delta > 45) goPrev();
+    else if (delta < -45) goNext();
   };
 
   return (
     <section
       id="gallery"
-      className="bg-parchment-textured border-t border-[#C9B387] py-14 text-[#241914] lg:py-24"
+      className="bg-parchment-textured flex flex-1 flex-col justify-center overflow-x-clip border-t border-[#C9B387] py-12 text-[#241914] sm:py-16 lg:py-20"
     >
-      <div className="site-container">
+      <div className="site-container w-full">
+        {/* Heading */}
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.25 }}
-          transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-          className="mx-auto max-w-2xl text-center"
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+          className="mx-auto max-w-xl text-center"
         >
-          <h2 className="font-blackletter text-[40px] leading-tight text-[#7A1620] sm:text-[48px]">
+          <h1 className="font-blackletter text-[40px] leading-tight text-[#7A1620] sm:text-[50px]">
             Gallery
-          </h2>
+          </h1>
           <div className="mx-auto mt-3 flex items-center justify-center gap-3" aria-hidden="true">
             <span className="h-px w-20 bg-[#B48A3B]/65 sm:w-28" />
             <span className="h-2 w-2 rotate-45 bg-[#C9A24A]" />
             <span className="h-px w-20 bg-[#B48A3B]/65 sm:w-28" />
           </div>
-          <p className="font-royal-serif mt-4 text-[18px] font-medium text-[#5C4B3B]">
+          <p className="font-royal-serif mt-3 text-[17.5px] font-medium text-[#5C4B3B]">
             {populatedItems.length > 0
-              ? 'Captured moments from Midas Touch stages, competitions, and celebrations.'
+              ? 'Swipe or click through captured moments from Midas Touch.'
               : 'Highlights from our stages, arenas, and awards gala — photos will be added soon.'}
           </p>
         </motion.div>
 
-        <div className="mt-10 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        {/* Depth Card Carousel */}
+        <div
+          className="relative mx-auto mt-10 flex min-h-[340px] w-full max-w-[1040px] items-center justify-center sm:mt-12 sm:min-h-[370px]"
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+          role="region"
+          aria-roledescription="carousel"
+          aria-label="Midas Touch gallery highlights"
+        >
           {GALLERY_ITEMS.map((item, idx) => {
+            const offset = getRelativeOffset(idx, currentIndex, total);
+            const isCenter = offset === 0;
+            const isLeft = offset === -1;
+            const isRight = offset === 1;
+            const isSide = isLeft || isRight;
+            const Icon = item.Icon;
             const hasPhoto = Boolean(item.imageUrl);
 
+            const transform = isCenter
+              ? 'translateX(0%) scale(1)'
+              : isLeft
+              ? 'translateX(-60%) scale(0.84)'
+              : isRight
+              ? 'translateX(60%) scale(0.84)'
+              : offset < 0
+              ? 'translateX(-85%) scale(0.75)'
+              : 'translateX(85%) scale(0.75)';
+
+            const cardStyle = {
+              transform,
+              opacity: isCenter ? 1 : isSide ? 0.55 : 0,
+              zIndex: isCenter ? 30 : isSide ? 10 : 0,
+              background: isCenter
+                ? 'linear-gradient(135deg, #FFFBF3 0%, #FAF2E3 56%, #F4E8D4 100%)'
+                : '#EFE3CA',
+              transition:
+                'transform 0.52s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.4s ease, box-shadow 0.4s ease',
+            };
+
             return (
-              <motion.figure
+              <article
                 key={item.id}
-                initial={{ opacity: 0, y: 22 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.15 }}
-                transition={{
-                  duration: 0.42,
-                  delay: Math.min(idx * 0.06, 0.3),
-                  ease: [0.22, 1, 0.36, 1],
-                }}
-                whileHover={{ y: -5, transition: { duration: 0.2 } }}
-                className="group rounded-[8px] border border-[#B9A378] bg-[#F4EBDA] p-1.5 shadow-xs hover:shadow-md"
+                style={cardStyle}
+                aria-hidden={!isCenter}
+                onClick={isSide ? () => setCurrentIndex(idx) : undefined}
+                className={`flex w-full max-w-[540px] flex-col justify-between overflow-hidden rounded-[22px] border border-[#E4D5BB] ${
+                  isCenter
+                    ? 'relative z-30 shadow-[0_24px_60px_rgba(44,28,16,0.16),0_4px_14px_rgba(44,28,16,0.08)] sm:absolute'
+                    : isSide
+                    ? 'absolute hidden cursor-pointer shadow-[0_14px_30px_rgba(44,28,16,0.1)] sm:flex'
+                    : 'pointer-events-none absolute hidden sm:flex'
+                }`}
               >
-                <div className="flex h-full flex-col overflow-hidden rounded-[6px] border border-[#D4C39D] bg-[#FAF4E6]">
-                  {hasPhoto ? (
-                    <button
-                      type="button"
-                      onClick={() => handleOpenItem(item)}
-                      className="relative aspect-[4/3] w-full overflow-hidden bg-[#E8DAC0] cursor-pointer"
-                      aria-label={`View ${item.title} photo`}
-                    >
-                      <img
-                        src={item.imageUrl}
-                        alt={item.title}
-                        loading="lazy"
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                      />
-                      <span className="absolute left-3 top-3 rounded-[4px] border border-[#C9A24A]/70 bg-[#101422]/80 px-2 py-0.5 text-[11px] font-semibold text-[#F4E3B4]">
-                        {item.category}
-                      </span>
-                    </button>
-                  ) : (
-                    <div className="relative flex aspect-[4/3] w-full flex-col items-center justify-center overflow-hidden bg-[#EDE0C4] p-5 text-center">
-                      {/* Corner Manuscript Brackets */}
-                      <span
-                        aria-hidden="true"
-                        className="pointer-events-none absolute top-3 left-3 h-4 w-4 border-t-2 border-l-2 border-[#C9A24A]/75"
-                      />
-                      <span
-                        aria-hidden="true"
-                        className="pointer-events-none absolute top-3 right-3 h-4 w-4 border-t-2 border-r-2 border-[#C9A24A]/75"
-                      />
-                      <span
-                        aria-hidden="true"
-                        className="pointer-events-none absolute bottom-3 left-3 h-4 w-4 border-b-2 border-l-2 border-[#C9A24A]/75"
-                      />
-                      <span
-                        aria-hidden="true"
-                        className="pointer-events-none absolute bottom-3 right-3 h-4 w-4 border-b-2 border-r-2 border-[#C9A24A]/75"
-                      />
+                {hasPhoto && (
+                  <button
+                    type="button"
+                    tabIndex={isCenter ? 0 : -1}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (isCenter) handleOpenPhoto(item);
+                      else setCurrentIndex(idx);
+                    }}
+                    className="relative aspect-[16/9] w-full overflow-hidden bg-[#E8DAC0] cursor-pointer"
+                    aria-label={`Open ${item.title} photo`}
+                  >
+                    <img
+                      src={item.imageUrl}
+                      alt={item.title}
+                      loading="lazy"
+                      className="h-full w-full object-cover"
+                    />
+                  </button>
+                )}
 
-                      <span className="mb-2.5 flex h-12 w-12 items-center justify-center rounded-full border border-[#C9A24A] bg-[#F6EEDB] text-[#7A1620] shadow-xs">
-                        <Camera className="h-5 w-5" aria-hidden="true" />
-                      </span>
-                      <span className="text-[12px] font-bold tracking-wider uppercase text-[#7A1620]">
-                        Frame {item.number} · {item.category}
-                      </span>
-                      <span className="mt-1 text-[13px] italic text-[#5C4B3B]">
-                        Photo coming soon
-                      </span>
-                    </div>
-                  )}
+                <div className={`relative flex flex-col justify-between p-7 sm:p-9 ${hasPhoto ? '' : 'min-h-[310px] sm:min-h-[330px]'}`}>
+                  {/* Subtle Top-Right Watermark Icon */}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-6 top-6 text-[#9C825C]/25 sm:right-8 sm:top-7"
+                  >
+                    <Icon className="h-9 w-9" strokeWidth={1.6} />
+                  </span>
 
-                  <figcaption className="flex flex-1 flex-col justify-between p-4">
-                    <div>
-                      <h3 className="font-royal-serif text-[20px] font-bold leading-snug text-[#241914]">
-                        {item.title}
-                      </h3>
-                      <p className="mt-1 text-[14px] leading-relaxed text-[#5C4B3B]">
-                        {item.caption}
-                      </p>
+                  <div>
+                    <h2 className="font-royal-serif pr-12 text-[30px] font-bold leading-tight text-[#241914] sm:text-[36px]">
+                      {item.title}
+                    </h2>
+
+                    <p className="mt-3 text-[15px] leading-[1.65] text-[#554434] sm:text-[16px]">
+                      {item.caption}
+                    </p>
+
+                    <div className="mt-5 flex flex-wrap gap-2">
+                      {item.tags.map((tag) => (
+                        <span
+                          key={tag}
+                          className="rounded-[6px] border border-[#E0D1B4] bg-[#EFE5D1]/85 px-2.5 py-1 text-[12px] font-semibold text-[#4B392A]"
+                        >
+                          {tag}
+                        </span>
+                      ))}
                     </div>
-                  </figcaption>
+                  </div>
+
+                  <div className="mt-7 flex flex-wrap items-center gap-2.5 border-t border-[#E6D7BE] pt-5">
+                    {hasPhoto ? (
+                      <button
+                        type="button"
+                        tabIndex={isCenter ? 0 : -1}
+                        onClick={() => handleOpenPhoto(item)}
+                        className="ui-transition inline-flex items-center gap-1.5 rounded-[8px] bg-[#E8DCC6] px-3.5 py-2 text-[13px] font-semibold text-[#241914] hover:bg-[#7A1620] hover:text-[#FAF1DC] cursor-pointer"
+                      >
+                        <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>View photo</span>
+                      </button>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 rounded-[8px] bg-[#ECE2CE] px-3.5 py-2 text-[13px] font-semibold text-[#5C4B3B]">
+                        <Camera className="h-3.5 w-3.5 text-[#7A1620]" aria-hidden="true" />
+                        <span>Photo coming soon</span>
+                      </span>
+                    )}
+
+                    <span className="inline-flex items-center rounded-[8px] border border-[#E4D5BB] bg-[#F7EFE0]/80 px-3.5 py-2 text-[13px] font-medium text-[#6B5744]">
+                      Frame {item.number} / {String(total).padStart(2, '0')}
+                    </span>
+                  </div>
                 </div>
-              </motion.figure>
+              </article>
             );
           })}
+        </div>
+
+        {/* Centered Arrow + Pill Dots Controls */}
+        <div className="mt-8 flex items-center justify-center gap-4">
+          <button
+            type="button"
+            onClick={goPrev}
+            aria-label="Previous gallery card"
+            className="ui-transition flex h-10 w-10 items-center justify-center rounded-full border border-[#DFD0B5] bg-[#FFFDF8] text-[#241914] shadow-[0_6px_16px_rgba(44,28,16,0.1)] hover:border-[#7A1620] hover:text-[#7A1620] cursor-pointer"
+          >
+            <ChevronLeft className="h-4.5 w-4.5" aria-hidden="true" />
+          </button>
+
+          <div className="flex items-center gap-2" role="tablist" aria-label="Gallery slides">
+            {GALLERY_ITEMS.map((item, idx) => {
+              const isActive = idx === currentIndex;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  aria-label={`Show ${item.title}`}
+                  onClick={() => setCurrentIndex(idx)}
+                  className={`h-2 rounded-full transition-all duration-300 cursor-pointer ${
+                    isActive
+                      ? 'w-7 bg-[#7A1620]'
+                      : 'w-2 bg-[#CBB99B] hover:bg-[#9E845C]'
+                  }`}
+                />
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={goNext}
+            aria-label="Next gallery card"
+            className="ui-transition flex h-10 w-10 items-center justify-center rounded-full border border-[#DFD0B5] bg-[#FFFDF8] text-[#241914] shadow-[0_6px_16px_rgba(44,28,16,0.1)] hover:border-[#7A1620] hover:text-[#7A1620] cursor-pointer"
+          >
+            <ChevronRight className="h-4.5 w-4.5" aria-hidden="true" />
+          </button>
         </div>
       </div>
 
       {/* Lightbox Modal (active once photos are added) */}
       <AnimatePresence>
-        {activeItem && (
+        {activeLightboxItem && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              onClick={() => setActiveIndex(null)}
-              className="fixed inset-0 bg-[#080C1B]/85 backdrop-blur-xs"
+              onClick={() => setLightboxIndex(null)}
+              className="fixed inset-0 bg-[#080C1B]/80"
             />
 
             <motion.div
@@ -210,35 +363,35 @@ export default function GallerySection() {
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 10 }}
               transition={{ duration: 0.18 }}
-              className="relative z-10 w-full max-w-3xl rounded-[8px] border border-[#C9A24A] bg-[#EFE3CA] p-1.5 text-[#241914] shadow-2xl"
+              className="relative z-10 w-full max-w-3xl rounded-[14px] border border-[#C9A24A] bg-[#EFE3CA] p-1.5 text-[#241914] shadow-2xl"
             >
-              <div className="relative rounded-[6px] border border-[#B9A378] bg-[#FAF4E6] p-4 sm:p-5">
+              <div className="relative rounded-[10px] border border-[#B9A378] bg-[#FAF4E6] p-4 sm:p-5">
                 <button
                   type="button"
-                  onClick={() => setActiveIndex(null)}
+                  onClick={() => setLightboxIndex(null)}
                   aria-label="Close photo"
                   className="ui-transition absolute right-4 top-4 z-10 flex h-8 w-8 items-center justify-center rounded-[5px] border border-[#B9A378] bg-[#EAE0C5] text-[#4C3D2E] hover:border-[#7A1620] hover:text-[#7A1620] cursor-pointer"
                 >
                   <X className="h-4 w-4" />
                 </button>
 
-                <div className="overflow-hidden rounded-[6px] border border-[#D4C39D] bg-[#101422]">
+                <div className="overflow-hidden rounded-[8px] border border-[#D4C39D] bg-[#101422]">
                   <img
-                    src={activeItem.imageUrl}
-                    alt={activeItem.title}
+                    src={activeLightboxItem.imageUrl}
+                    alt={activeLightboxItem.title}
                     className="mx-auto max-h-[70vh] w-auto object-contain"
                   />
                 </div>
 
-                <div className="mt-3.5 flex items-center justify-between gap-4">
+                <div className="mt-3.5 flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center sm:gap-4">
                   <div>
                     <div className="text-[12px] font-semibold text-[#7A1620]">
-                      {activeItem.category}
+                      {activeLightboxItem.category}
                     </div>
                     <h3 className="font-royal-serif text-[22px] font-bold text-[#241914]">
-                      {activeItem.title}
+                      {activeLightboxItem.title}
                     </h3>
-                    <p className="text-[14px] text-[#5C4B3B]">{activeItem.caption}</p>
+                    <p className="text-[14px] text-[#5C4B3B]">{activeLightboxItem.caption}</p>
                   </div>
 
                   {populatedItems.length > 1 && (
@@ -246,7 +399,7 @@ export default function GallerySection() {
                       <button
                         type="button"
                         onClick={() =>
-                          setActiveIndex(
+                          setLightboxIndex(
                             (prev) => (prev - 1 + populatedItems.length) % populatedItems.length
                           )
                         }
@@ -258,7 +411,7 @@ export default function GallerySection() {
                       <button
                         type="button"
                         onClick={() =>
-                          setActiveIndex((prev) => (prev + 1) % populatedItems.length)
+                          setLightboxIndex((prev) => (prev + 1) % populatedItems.length)
                         }
                         aria-label="Next photo"
                         className="ui-transition flex h-9 w-9 items-center justify-center rounded-[5px] border border-[#B9A378] bg-[#EAE0C5] text-[#241914] hover:border-[#7A1620] cursor-pointer"

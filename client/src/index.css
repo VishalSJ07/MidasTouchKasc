@@ -66,6 +66,16 @@
   font-family: var(--font-serif);
 }
 
+/* Hide scrollbars on horizontal touch-scroll strips (e.g. mobile tabs) */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Shared 1200px container aligned across all sections */
 .site-container {
   max-width: 1200px;
@@ -133,6 +143,104 @@
   transition-property: color, background-color, border-color, opacity, transform, box-shadow;
   transition-duration: 180ms;
   transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* ---- Mobile-only "Recent Apps" Push Drawer (< 768px) ---- */
+.mt-mobile-drawer-backdrop,
+.mt-mobile-ghost-card {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .mt-mobile-drawer-backdrop {
+    display: flex;
+    flex-direction: column;
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    overflow: hidden;
+    background:
+      radial-gradient(circle at 18% 12%, rgba(201, 162, 74, 0.16) 0%, transparent 45%),
+      linear-gradient(155deg, #6E1720 0%, #4E0E15 48%, #2E080E 100%);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .mt-mobile-drawer-backdrop.is-open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .mt-mobile-drawer-inner {
+    width: min(calc(60vw - 24px), 235px);
+    transform: translateX(-18px);
+    opacity: 0;
+    transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease;
+  }
+
+  .mt-mobile-drawer-backdrop.is-open .mt-mobile-drawer-inner {
+    transform: translateX(0);
+    opacity: 1;
+  }
+
+  .mt-mobile-ghost-card {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 45;
+    pointer-events: none;
+    transform-origin: left center;
+    transform: translateX(102%) scale(0.88);
+    border-radius: 28px;
+    background: #3A0A10;
+    border: 1px solid #8A5E35;
+    box-shadow: -12px 18px 40px rgba(8, 4, 6, 0.35);
+    opacity: 0;
+    transition: transform 0.44s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.36s ease;
+  }
+
+  .mt-mobile-ghost-card.is-open {
+    transform: translateX(63%) translateY(2%) scale(0.7);
+    opacity: 1;
+  }
+
+  .mt-app-shell {
+    position: relative;
+    z-index: 50;
+    transform-origin: left center;
+    transition:
+      transform 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+      border-radius 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.36s ease;
+  }
+
+  .mt-app-shell.is-locked {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  .mt-app-shell.is-open {
+    transform: translateX(68%) translateY(2%) scale(0.75);
+    border-radius: 28px;
+    overflow: hidden;
+    box-shadow: -20px 26px 60px rgba(8, 4, 6, 0.56), 0 0 0 1.5px rgba(232, 197, 110, 0.35);
+    will-change: transform;
+  }
+
+  .mt-app-shell-dismiss {
+    position: absolute;
+    inset: 0;
+    z-index: 60;
+    border-radius: 28px;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+  }
 }
 
 :where(a, button, input, select, textarea):focus-visible {

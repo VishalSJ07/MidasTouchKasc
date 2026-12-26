@@ -6,16 +6,17 @@ import {
   Users,
   Plus,
   Trash2,
-  CreditCard,
-  Copy,
-  UploadCloud,
-  X,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import QRCode from 'qrcode';
-import { motion, AnimatePresence } from 'framer-motion';
-
-const DEFAULT_FEE_PER_MEMBER = 100;
+import {
+  motion,
+  AnimatePresence,
+  animate,
+  useInView,
+  useMotionValue,
+  useReducedMotion,
+  useTransform,
+} from 'framer-motion';
 
 const FIELD_TARGET_IDS = {
   alert: { scrollId: 'reg-alert', focusId: '' },
@@ -25,20 +26,12 @@ const FIELD_TARGET_IDS = {
   phone: { scrollId: 'reg-phone', focusId: 'reg-phone' },
   yearOrRole: { scrollId: 'reg-year', focusId: 'reg-year' },
   department: { scrollId: 'reg-department', focusId: 'reg-department' },
-  college: { scrollId: 'reg-college', focusId: 'reg-college' },
   selectedEvents: { scrollId: 'reg-events-group', focusId: 'reg-events-first' },
   teammates: { scrollId: 'reg-teammate-0', focusId: 'reg-teammate-0' },
-  transactionId: { scrollId: 'reg-transactionId', focusId: 'reg-transactionId' },
-  paymentScreenshot: {
-    scrollId: 'reg-paymentScreenshot-box',
-    focusId: 'reg-paymentScreenshot-dropzone',
-  },
   acceptedRules: { scrollId: 'reg-acceptedRules-box', focusId: 'reg-acceptedRules' },
 };
 
 const ERROR_MESSAGE_FIELD_MATCHERS = [
-  [/transaction|utr/i, 'transactionId'],
-  [/screenshot|payment proof|upload.*image/i, 'paymentScreenshot'],
   [/email/i, 'email'],
   [/phone/i, 'phone'],
   [/gender/i, 'gender'],
@@ -46,7 +39,6 @@ const ERROR_MESSAGE_FIELD_MATCHERS = [
   [/teammate|team/i, 'teammates'],
   [/event|seat|full/i, 'selectedEvents'],
   [/rule|accept/i, 'acceptedRules'],
-  [/college|institution/i, 'college'],
   [/year|study/i, 'yearOrRole'],
   [/name/i, 'fullName'],
 ];
@@ -56,64 +48,6 @@ function inferErrorFieldFromMessage(message = '') {
     if (pattern.test(message)) return field;
   }
   return 'alert';
-}
-
-function compressPaymentImage(file) {
-  return new Promise((resolve, reject) => {
-    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
-    if (!allowedTypes.includes(file.type)) {
-      reject(new Error('Please upload a JPG, PNG, or WEBP image.'));
-      return;
-    }
-
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Failed to read image file.'));
-    reader.onload = () => {
-      const originalDataUrl = reader.result;
-      // Keep crisp small JPG/PNG images under 900 KB as-is; always convert WEBP to JPEG for universal OCR support
-      if (file.type !== 'image/webp' && file.size <= 900 * 1024) {
-        resolve({
-          dataUrl: originalDataUrl,
-          sizeKb: Math.max(1, Math.round(file.size / 1024)),
-        });
-        return;
-      }
-
-      const img = new Image();
-      img.onerror = () => reject(new Error('Invalid image file.'));
-      img.onload = () => {
-        const maxDim = 1400;
-        let { width, height } = img;
-        if (width > maxDim || height > maxDim) {
-          const ratio = Math.min(maxDim / width, maxDim / height);
-          width = Math.round(width * ratio);
-          height = Math.round(height * ratio);
-        }
-
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(0, 0, width, height);
-        ctx.drawImage(img, 0, 0, width, height);
-
-        let compressed = canvas.toDataURL('image/jpeg', 0.88);
-        for (const quality of [0.75, 0.62, 0.5, 0.38]) {
-          if (compressed.length * 0.75 <= 950 * 1024) break;
-          compressed = canvas.toDataURL('image/jpeg', quality);
-        }
-
-        const approxBytes = Math.round((compressed.split(',')[1]?.length || 0) * 0.75);
-        resolve({
-          dataUrl: compressed,
-          sizeKb: Math.max(1, Math.round(approxBytes / 1024)),
-        });
-      };
-      img.src = originalDataUrl;
-    };
-    reader.readAsDataURL(file);
-  });
 }
 
 function isTeamEventType(teamType = '') {
@@ -161,14 +95,63 @@ function inferStudyLevel(yearOrRole = '') {
   return '';
 }
 
-function WaxSealStamp() {
+function ScrollCylinder({ position, rollTextureY, scaleY, glintX, glintOpacity }) {
+  const isTop = position === 'top';
+
+  return (
+    <motion.div
+      aria-hidden="true"
+      style={{
+        scaleY,
+        transformOrigin: isTop ? 'bottom center' : 'top center',
+        backgroundImage: isTop
+          ? 'linear-gradient(180deg, #F5EBD3 0%, #DFCCA1 52%, #AE9159 100%)'
+          : 'repeating-linear-gradient(180deg, #AE9159 0px, #DFCCA1 5px, #F8F0DB 10px, #E3D0A4 15px, #AE9159 20px)',
+        backgroundSize: isTop ? '100% 100%' : '100% 20px',
+        backgroundPositionY: rollTextureY,
+      }}
+      className={`relative mx-[-6px] sm:mx-[-18px] h-5 rounded-full border border-[#8E6F3A] ${
+        isTop
+          ? 'z-30 shadow-[0_6px_12px_rgba(0,0,0,0.42)]'
+          : 'z-20 shadow-[0_10px_20px_rgba(0,0,0,0.52)]'
+      }`}
+    >
+      <span
+        className="pointer-events-none absolute inset-0 overflow-hidden rounded-full"
+        style={{
+          background:
+            'linear-gradient(180deg, rgba(255,250,235,0.44) 0%, rgba(255,250,235,0.08) 38%, rgba(44,24,8,0.18) 72%, rgba(26,12,4,0.42) 100%)',
+        }}
+      >
+        <motion.span
+          style={{ x: glintX, opacity: glintOpacity }}
+          className="absolute inset-y-0 left-0 w-28 bg-gradient-to-r from-transparent via-[#FFF7E2]/55 to-transparent"
+        />
+      </span>
+      <span className="absolute -left-1.5 top-0.5 h-4 w-3.5 rounded-l-full border border-[#7C5A25] bg-gradient-to-b from-[#E9C978] via-[#C89C46] to-[#8C6726] shadow-[inset_0_1px_1px_rgba(255,248,220,0.65)]" />
+      <span className="absolute -right-1.5 top-0.5 h-4 w-3.5 rounded-r-full border border-[#7C5A25] bg-gradient-to-b from-[#E9C978] via-[#C89C46] to-[#8C6726] shadow-[inset_0_1px_1px_rgba(255,248,220,0.65)]" />
+    </motion.div>
+  );
+}
+
+function WaxSealStamp({ hasUnrolled, shouldReduceMotion }) {
   return (
     <motion.svg
+      initial={shouldReduceMotion ? false : { opacity: 0, scale: 1.42, rotate: -18 }}
+      animate={
+        hasUnrolled
+          ? { opacity: 1, scale: 1, rotate: 0 }
+          : { opacity: 0, scale: 1.42, rotate: -18 }
+      }
+      transition={
+        shouldReduceMotion
+          ? { duration: 0 }
+          : { delay: 0.78, type: 'spring', stiffness: 360, damping: 20 }
+      }
       whileHover={{ rotate: -8, scale: 1.06 }}
-      transition={{ type: 'spring', stiffness: 320, damping: 18 }}
       viewBox="0 0 88 88"
       aria-hidden="true"
-      className="h-16 w-16 shrink-0 select-none drop-shadow-[0_3px_6px_rgba(38,10,12,0.45)] sm:h-[72px] sm:w-[72px]"
+      className="h-12 w-12 shrink-0 select-none drop-shadow-[0_3px_6px_rgba(38,10,12,0.45)] sm:h-[72px] sm:w-[72px]"
     >
       <defs>
         <radialGradient id="waxGrad" cx="38%" cy="35%" r="65%">
@@ -202,57 +185,54 @@ function WaxSealStamp() {
 }
 
 export default function RegistrationForm({ events = [], preselectedEventId = null, onSuccess }) {
-  const fileInputRef = useRef(null);
+  const shouldReduceMotion = useReducedMotion();
+  const scrollRef = useRef(null);
+  const isInView = useInView(scrollRef, { once: true, amount: 0.12 });
+  const hasUnrolled = Boolean(shouldReduceMotion) || isInView;
+
+  const unrollProgress = useMotionValue(shouldReduceMotion ? 1 : 0);
+  const scrollClipPath = useTransform(unrollProgress, (p) =>
+    p >= 0.999 ? 'none' : `inset(0px -48px ${(1 - p) * 100}% -48px)`
+  );
+  const bottomRollerY = useTransform(unrollProgress, (p) => `${p * 100}%`);
+  const bottomRollTextureY = useTransform(unrollProgress, (p) => `${p * 80}px`);
+  const topRollTextureY = useTransform(unrollProgress, () => '0px');
+  const bottomRollScaleY = useTransform(unrollProgress, [0, 1], [1.28, 1]);
+  const rollCurlShadowOpacity = useTransform(unrollProgress, [0, 0.1, 0.75, 1], [0, 0.95, 0.65, 0]);
+  const glintX = useTransform(unrollProgress, [0, 1], ['-140px', '900px']);
+  const glintOpacity = useTransform(unrollProgress, [0, 0.14, 0.82, 1], [0, 0.9, 0.6, 0]);
+
+  useEffect(() => {
+    if (shouldReduceMotion) {
+      unrollProgress.set(1);
+      return undefined;
+    }
+    if (!isInView) return undefined;
+
+    const controls = animate(unrollProgress, 1, {
+      duration: 1.15,
+      ease: [0.22, 1, 0.36, 1],
+    });
+    return () => controls.stop();
+  }, [isInView, shouldReduceMotion, unrollProgress]);
 
   const [formData, setFormData] = useState({
     fullName: '',
     gender: '',
     email: '',
     phone: '',
-    college: '',
     yearOrRole: '',
     department: '',
     selectedEvents: [],
     teamName: '',
     teammates: [''],
-    transactionId: '',
-    paymentScreenshot: '',
-    paymentScreenshotName: '',
-    paymentScreenshotSizeKb: 0,
     acceptedRules: false,
   });
 
-  const [paymentConfig, setPaymentConfig] = useState({
-    upiId: '',
-    qrCodeUrl: '',
-    feePerMember: DEFAULT_FEE_PER_MEMBER,
-  });
-  const [generatedQrUrl, setGeneratedQrUrl] = useState('');
-  const [upiCopied, setUpiCopied] = useState(false);
-  const [compressingImage, setCompressingImage] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [fieldError, setFieldError] = useState({ field: '', message: '' });
   const [successMessage, setSuccessMessage] = useState('');
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch('/api/payment-config')
-      .then((res) => res.json())
-      .then((data) => {
-        if (!cancelled && data?.success && data.config) {
-          setPaymentConfig({
-            upiId: (data.config.upiId || '').trim(),
-            qrCodeUrl: data.config.qrCodeUrl || '',
-            feePerMember: Number(data.config.feePerMember) || DEFAULT_FEE_PER_MEMBER,
-          });
-        }
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   useEffect(() => {
     if (preselectedEventId) {
@@ -354,98 +334,6 @@ export default function RegistrationForm({ events = [], preselectedEventId = nul
     .flatMap((entry) => String(entry || '').split(','))
     .map((m) => m.trim())
     .filter(Boolean);
-  const memberCount = 1 + (hasTeamEventSelected ? validTeammatesList.length : 0);
-  const feePerMember = paymentConfig.feePerMember || DEFAULT_FEE_PER_MEMBER;
-
-  const selectedEventObjects = events.filter((ev) => formData.selectedEvents.includes(ev.id));
-  const resolveEventFee = (ev) => {
-    const raw = ev?.registrationFee;
-    const amount =
-      raw !== undefined && raw !== '' && !Number.isNaN(Number(raw))
-        ? Math.max(0, Number(raw))
-        : feePerMember;
-    const feeType = ev?.feeType === 'flat' ? 'flat' : 'per_member';
-    return { amount, feeType };
-  };
-
-  const feeBreakdownItems = selectedEventObjects.map((ev) => {
-    const { amount, feeType } = resolveEventFee(ev);
-    const subtotal = feeType === 'flat' ? amount : amount * memberCount;
-    return { id: ev.id, name: ev.name, amount, feeType, subtotal };
-  });
-
-  const totalFee =
-    selectedEventObjects.length === 0
-      ? memberCount * feePerMember
-      : feeBreakdownItems.reduce((sum, item) => sum + item.subtotal, 0);
-
-  const activeUpiId = (paymentConfig.upiId || '').trim();
-  const upiDeepLink =
-    activeUpiId && totalFee > 0
-      ? `upi://pay?pa=${encodeURIComponent(activeUpiId)}&pn=${encodeURIComponent(
-          'Kongunadu Arts and Science College'
-        )}&am=${totalFee}&cu=INR&tn=${encodeURIComponent("Midas Touch '27 Registration")}`
-      : '';
-  const displayQrUrl = paymentConfig.qrCodeUrl || (activeUpiId ? generatedQrUrl : '');
-
-  useEffect(() => {
-    if (!upiDeepLink || paymentConfig.qrCodeUrl) {
-      return;
-    }
-    let cancelled = false;
-    QRCode.toDataURL(upiDeepLink, {
-      width: 220,
-      margin: 2,
-      color: { dark: '#1C1108', light: '#FFFFFF' },
-    })
-      .then((url) => {
-        if (!cancelled) setGeneratedQrUrl(url);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [upiDeepLink, paymentConfig.qrCodeUrl]);
-
-  const handleCopyUpi = async () => {
-    if (!activeUpiId) return;
-    try {
-      await navigator.clipboard.writeText(activeUpiId);
-      setUpiCopied(true);
-      setTimeout(() => setUpiCopied(false), 2000);
-    } catch {
-      // fallback ignored
-    }
-  };
-
-  const handleScreenshotFile = async (file) => {
-    if (!file) return;
-    setCompressingImage(true);
-    clearFieldError('paymentScreenshot');
-    try {
-      const { dataUrl, sizeKb } = await compressPaymentImage(file);
-      setFormData((prev) => ({
-        ...prev,
-        paymentScreenshot: dataUrl,
-        paymentScreenshotName: file.name,
-        paymentScreenshotSizeKb: sizeKb,
-      }));
-    } catch (err) {
-      focusErrorField('paymentScreenshot', err.message || 'Could not process screenshot image.');
-    } finally {
-      setCompressingImage(false);
-    }
-  };
-
-  const clearScreenshot = () => {
-    setFormData((prev) => ({
-      ...prev,
-      paymentScreenshot: '',
-      paymentScreenshotName: '',
-      paymentScreenshotSizeKb: 0,
-    }));
-    if (fileInputRef.current) fileInputRef.current.value = '';
-  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -453,7 +341,6 @@ export default function RegistrationForm({ events = [], preselectedEventId = nul
     setFieldError({ field: '', message: '' });
     setSuccessMessage('');
 
-    const cleanTxn = formData.transactionId.trim().replace(/[^a-zA-Z0-9]/g, '');
     const validationChecks = [
       {
         invalid: events.length === 0,
@@ -491,11 +378,6 @@ export default function RegistrationForm({ events = [], preselectedEventId = nul
         message: 'Department is required.',
       },
       {
-        invalid: !formData.college.trim(),
-        field: 'college',
-        message: 'College or institution name is required.',
-      },
-      {
         invalid: formData.selectedEvents.length === 0,
         field: 'selectedEvents',
         message: 'Please select at least one event to register.',
@@ -504,16 +386,6 @@ export default function RegistrationForm({ events = [], preselectedEventId = nul
         invalid: requiresTeammates && validTeammatesList.length === 0,
         field: 'teammates',
         message: 'Please enter at least one teammate name for the selected team event.',
-      },
-      {
-        invalid: totalFee > 0 && (!cleanTxn || cleanTxn.length < 6),
-        field: 'transactionId',
-        message: 'Transaction ID / UTR number must be at least 6 alphanumeric characters.',
-      },
-      {
-        invalid: totalFee > 0 && !formData.paymentScreenshot,
-        field: 'paymentScreenshot',
-        message: 'Please upload your payment screenshot.',
       },
       {
         invalid: !formData.acceptedRules,
@@ -536,15 +408,12 @@ export default function RegistrationForm({ events = [], preselectedEventId = nul
         gender: formData.gender,
         email: formData.email.trim(),
         phone: formData.phone.trim(),
-        college: formData.college.trim(),
         studyLevel: inferStudyLevel(formData.yearOrRole),
         yearOrRole: formData.yearOrRole,
         department: formData.department.trim(),
         events: formData.selectedEvents,
         teamName: hasTeamEventSelected ? formData.teamName.trim() : '',
         teamMembers: hasTeamEventSelected ? validTeammatesList : [],
-        transactionId: formData.transactionId.trim(),
-        paymentScreenshot: formData.paymentScreenshot,
         acceptedRules: formData.acceptedRules,
       };
 
@@ -585,19 +454,13 @@ export default function RegistrationForm({ events = [], preselectedEventId = nul
         gender: '',
         email: '',
         phone: '',
-        college: '',
         yearOrRole: '',
         department: '',
         selectedEvents: [],
         teamName: '',
         teammates: [''],
-        transactionId: '',
-        paymentScreenshot: '',
-        paymentScreenshotName: '',
-        paymentScreenshotSizeKb: 0,
         acceptedRules: false,
       });
-      if (fileInputRef.current) fileInputRef.current.value = '';
 
       if (onSuccess) {
         setTimeout(() => {
@@ -615,7 +478,7 @@ export default function RegistrationForm({ events = [], preselectedEventId = nul
   };
 
   const inputBaseClass =
-    'ui-transition h-12 w-full rounded-[5px] border border-[#B5A074] bg-[#FBF6EA] px-3.5 text-[15px] text-[#241914] placeholder-[#8E7D61] outline-none focus:border-[#7A1620] focus:bg-white';
+    'ui-transition h-12 w-full rounded-[5px] border border-[#B5A074] bg-[#FBF6EA] px-3.5 text-[16px] text-[#241914] placeholder-[#8E7D61] outline-none focus:border-[#7A1620] focus:bg-white sm:text-[15px]';
 
   const getInputClass = (fieldKey) =>
     `${inputBaseClass} scroll-mt-24 ${
@@ -642,33 +505,35 @@ export default function RegistrationForm({ events = [], preselectedEventId = nul
   );
 
   return (
-    <section id="register" className="bg-crimson-damask border-y-2 border-[#C9A24A]/50 py-14 lg:py-24">
+    <section id="register" className="bg-crimson-damask flex-1 overflow-x-clip border-y-2 border-[#C9A24A]/50 py-12 sm:py-14 lg:py-24">
       <div className="site-container">
-        <motion.div
-          initial={{ opacity: 0, y: 24 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true, amount: 0.08 }}
-          transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-          className="mx-auto max-w-[820px]"
-        >
+        <div ref={scrollRef} className="relative mx-auto max-w-[820px]">
           {/* Top Rolled Scroll Cylinder */}
-          <div className="relative mx-[-10px] sm:mx-[-18px] h-5 rounded-full border border-[#8E6F3A] bg-gradient-to-b from-[#F5EBD3] via-[#DFCCA1] to-[#AE9159] shadow-[0_6px_12px_rgba(0,0,0,0.4)]">
-            <span className="absolute -left-1.5 top-0.5 h-4 w-3.5 rounded-l-full border border-[#7C5A25] bg-gradient-to-b from-[#E9C978] to-[#9E7732]" />
-            <span className="absolute -right-1.5 top-0.5 h-4 w-3.5 rounded-r-full border border-[#7C5A25] bg-gradient-to-b from-[#E9C978] to-[#9E7732]" />
-          </div>
+          <ScrollCylinder
+            position="top"
+            rollTextureY={topRollTextureY}
+            scaleY={1}
+            glintX={glintX}
+            glintOpacity={glintOpacity}
+          />
 
-          {/* Parchment Scroll Body */}
-          <div className="relative border-x border-[#B59D6D] bg-[#EAE0C5] px-5 py-8 text-[#241914] shadow-[0_18px_40px_rgba(10,4,6,0.5)] sm:px-12 sm:py-11">
-            {/* Subtle Inner Double Frame */}
-            <div className="pointer-events-none absolute inset-3 rounded-[4px] border border-[#C6B38B]/70" />
+          {/* Parchment Stage (reserves full height so scrolling stays stable while unrolling) */}
+          <div className="relative">
+            {/* Clipped Parchment Scroll Body */}
+            <motion.div
+              style={{ clipPath: scrollClipPath }}
+              className="relative z-10 border-x border-[#B59D6D] bg-[#EAE0C5] px-4 py-7 text-[#241914] shadow-[0_18px_40px_rgba(10,4,6,0.5)] will-change-[clip-path] sm:px-12 sm:py-11"
+            >
+              {/* Subtle Inner Double Frame */}
+              <div className="pointer-events-none absolute inset-2 rounded-[4px] border border-[#C6B38B]/70 sm:inset-3" />
 
             <div className="relative z-10">
               {/* Scroll Heading */}
               <div className="text-center">
-                <h2 className="font-blackletter text-[36px] leading-tight text-[#7A1620] sm:text-[46px]">
+                <h2 className="font-blackletter text-[32px] leading-tight text-[#7A1620] sm:text-[46px]">
                   Register for events
                 </h2>
-                <p className="font-royal-serif mt-1.5 text-[17px] font-medium text-[#5C4B3B]">
+                <p className="font-royal-serif mt-1.5 text-[15.5px] font-medium text-[#5C4B3B] sm:text-[17px]">
                   {events.length === 0
                     ? 'Registration opens soon.'
                     : 'Complete one unified form for all selected competitions.'}
@@ -862,24 +727,6 @@ export default function RegistrationForm({ events = [], preselectedEventId = nul
                   </div>
                 </div>
 
-                {/* Row 4: College / Institution */}
-                <div>
-                  <label htmlFor="reg-college" className="mb-1.5 block text-[14px] font-semibold text-[#3C2B1E]">
-                    College / Institution name <span className="text-[#7A1620]">*</span>
-                  </label>
-                  <input
-                    id="reg-college"
-                    type="text"
-                    name="college"
-                    value={formData.college}
-                    onChange={handleInputChange}
-                    placeholder="e.g. Kongunadu Arts and Science College, Coimbatore"
-                    aria-invalid={fieldError.field === 'college'}
-                    className={getInputClass('college')}
-                  />
-                  {renderFieldError('college')}
-                </div>
-
                 {/* Row 4: Select Events */}
                 <div>
                   <div className="mb-2 flex items-center justify-between">
@@ -914,13 +761,6 @@ export default function RegistrationForm({ events = [], preselectedEventId = nul
                           const maxSeats = Number(ev.maxSeats) || 50;
                           const count = Number(ev.registeredCount) || 0;
                           const isFull = count >= maxSeats;
-                          const { amount: evFee, feeType: evFeeType } = resolveEventFee(ev);
-                          const evFeeLabel =
-                            evFee === 0
-                              ? 'Free'
-                              : evFeeType === 'flat'
-                              ? `₹${evFee} / team`
-                              : `₹${evFee} / member`;
 
                           return (
                             <button
@@ -951,7 +791,7 @@ export default function RegistrationForm({ events = [], preselectedEventId = nul
                                   {ev.name}
                                 </span>
                                 <span className="mt-0.5 block text-[13px] text-[#5C4B3B]">
-                                  {ev.category} · {formatTeamTypeLabel(ev.teamType)} · {evFeeLabel}
+                                  {ev.category} · {formatTeamTypeLabel(ev.teamType)}
                                 </span>
                                 <span className="mt-1 block text-[12px] font-semibold text-[#7A1620]">
                                   {isFull ? 'Full' : `${maxSeats - count} seats left`}
@@ -1056,258 +896,6 @@ export default function RegistrationForm({ events = [], preselectedEventId = nul
                 )}
                 </AnimatePresence>
 
-                {/* Payment Section (hidden for free events) */}
-                {!(
-                  (selectedEventObjects.length > 0 && totalFee === 0) ||
-                  (selectedEventObjects.length === 0 &&
-                    events.length > 0 &&
-                    events.every((ev) => resolveEventFee(ev).amount === 0))
-                ) && (
-                <div className="space-y-4 rounded-[8px] border border-[#B9A378] bg-[#FAF4E6] p-4 shadow-xs sm:p-6">
-                  <div className="flex items-center justify-between gap-3 border-b border-[#D8C8A6] pb-3">
-                    <div className="flex items-center gap-2.5">
-                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#7A1620] text-[14px] font-bold text-[#FAF1DC]">
-                        ₹
-                      </span>
-                      <h3 className="text-[18px] font-bold text-[#241914]">
-                        Pay ₹{totalFee}
-                      </h3>
-                    </div>
-                    <span className="flex h-9 w-9 items-center justify-center rounded-[6px] border border-[#D8C8A6] bg-[#F5ECDA] text-[#7A1620]">
-                      <CreditCard className="h-4 w-4" aria-hidden="true" />
-                    </span>
-                  </div>
-
-                  <p className="text-[14px] text-[#4C3D2E]">
-                    Pay the registration fee online, then enter the transaction ID and upload the screenshot.
-                  </p>
-
-                  {/* Fee Breakdown Banner */}
-                  <div className="rounded-[6px] border border-[#34A853]/35 bg-[#E6F7EC] px-4 py-2.5 text-[14px] font-semibold text-[#1E7E3E]">
-                    {selectedEventObjects.length === 0 ? (
-                      <span>
-                        {memberCount} {memberCount === 1 ? 'member' : 'members'} × ₹{feePerMember} = ₹{totalFee}
-                      </span>
-                    ) : feeBreakdownItems.length === 1 ? (
-                      <span>
-                        {feeBreakdownItems[0].name}:{' '}
-                        {feeBreakdownItems[0].amount === 0
-                          ? 'Free entry (₹0)'
-                          : feeBreakdownItems[0].feeType === 'flat'
-                          ? `₹${feeBreakdownItems[0].subtotal} (per entry / team)`
-                          : `${memberCount} ${memberCount === 1 ? 'member' : 'members'} × ₹${feeBreakdownItems[0].amount} = ₹${totalFee}`}
-                      </span>
-                    ) : (
-                      <div className="space-y-1">
-                        {feeBreakdownItems.map((item) => (
-                          <div key={item.id} className="flex items-center justify-between text-[13px]">
-                            <span>
-                              {item.name} (
-                              {item.amount === 0
-                                ? 'Free'
-                                : item.feeType === 'flat'
-                                ? 'Flat fee'
-                                : `${memberCount} × ₹${item.amount}`}
-                              )
-                            </span>
-                            <span>₹{item.subtotal}</span>
-                          </div>
-                        ))}
-                        <div className="flex items-center justify-between border-t border-[#34A853]/30 pt-1 text-[14px]">
-                          <span>Total Payable</span>
-                          <span>₹{totalFee}</span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* QR + UPI ID + Pay Now */}
-                  <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-stretch">
-                    <div className="flex shrink-0 flex-col items-center justify-center rounded-[8px] border border-[#B9A378] bg-white p-2.5 shadow-xs">
-                      {displayQrUrl ? (
-                        <img
-                          src={displayQrUrl}
-                          alt={`UPI QR code for paying ₹${totalFee}`}
-                          width={148}
-                          height={148}
-                          className="h-[148px] w-[148px] object-contain"
-                        />
-                      ) : (
-                        <div className="flex h-[148px] w-[148px] flex-col items-center justify-center rounded-[4px] border border-dashed border-[#C8B58D] bg-[#FAF4E6] p-3 text-center text-[12px] font-medium text-[#5C4B3B]">
-                          <span>Payment QR</span>
-                          <span className="mt-1 text-[11px] text-[#8E7D61]">To be added soon</span>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="flex w-full flex-1 flex-col justify-center gap-3">
-                      <div className="flex items-center justify-between gap-2 rounded-[6px] border border-[#D4C39D] bg-white px-3.5 py-2.5">
-                        <div className="min-w-0 text-[14px] text-[#3C2B1E]">
-                          <span className="text-[#5C4B3B]">UPI ID: </span>
-                          {activeUpiId ? (
-                            <span className="break-all font-bold text-[#241914]">{activeUpiId}</span>
-                          ) : (
-                            <span className="italic text-[#8E7D61]">To be added soon</span>
-                          )}
-                        </div>
-                        {activeUpiId && (
-                          <button
-                            type="button"
-                            onClick={handleCopyUpi}
-                            aria-label="Copy UPI ID"
-                            className="ui-transition inline-flex shrink-0 items-center gap-1 rounded-[5px] border border-[#C8B58D] bg-[#FAF4E6] px-2.5 py-1.5 text-[12px] font-semibold text-[#7A1620] hover:border-[#7A1620] cursor-pointer"
-                          >
-                            {upiCopied ? (
-                              <>
-                                <Check className="h-3.5 w-3.5 text-[#1E7E3E]" />
-                                <span className="text-[#1E7E3E]">Copied</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="h-3.5 w-3.5" />
-                                <span>Copy</span>
-                              </>
-                            )}
-                          </button>
-                        )}
-                      </div>
-
-                      {upiDeepLink ? (
-                        <a
-                          href={upiDeepLink}
-                          className="ui-transition inline-flex h-11 w-full items-center justify-center gap-2 rounded-[6px] bg-[#169C46] px-5 text-[15px] font-bold text-white shadow-xs hover:bg-[#13823A]"
-                        >
-                          <CreditCard className="h-4 w-4" aria-hidden="true" />
-                          <span>Pay Now ₹{totalFee}</span>
-                        </a>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled
-                          className="inline-flex h-11 w-full cursor-not-allowed items-center justify-center gap-2 rounded-[6px] border border-[#C8B58D] bg-[#E5DAC0] px-5 text-[14px] font-semibold text-[#6E5C46]"
-                        >
-                          <CreditCard className="h-4 w-4" aria-hidden="true" />
-                          <span>Pay Now ₹{totalFee} (UPI details pending)</span>
-                        </button>
-                      )}
-
-                      <p className="text-[12px] text-[#5C4B3B]">
-                        The uploaded screenshot is automatically checked to verify it matches your Transaction ID / UTR.
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Transaction ID / UTR */}
-                  <div>
-                    <label htmlFor="reg-transactionId" className="mb-1.5 block text-[14px] font-semibold text-[#3C2B1E]">
-                      Transaction ID / UTR number <span className="text-[#7A1620]">*</span>
-                    </label>
-                    <input
-                      id="reg-transactionId"
-                      type="text"
-                      name="transactionId"
-                      value={formData.transactionId}
-                      onChange={handleInputChange}
-                      placeholder="Shown in your payment app"
-                      aria-invalid={fieldError.field === 'transactionId'}
-                      className={getInputClass('transactionId')}
-                    />
-                    {renderFieldError('transactionId')}
-                  </div>
-
-                  {/* Payment Screenshot Upload */}
-                  <div
-                    id="reg-paymentScreenshot-box"
-                    tabIndex={-1}
-                    className="scroll-mt-24 outline-none"
-                  >
-                    <span className="mb-1.5 block text-[14px] font-semibold text-[#3C2B1E]">
-                      Upload payment screenshot <span className="text-[#7A1620]">*</span>
-                    </span>
-
-                    <input
-                      ref={fileInputRef}
-                      id="reg-paymentScreenshot"
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      onChange={(e) => handleScreenshotFile(e.target.files?.[0])}
-                      className="sr-only"
-                    />
-
-                    {!formData.paymentScreenshot ? (
-                      <label
-                        id="reg-paymentScreenshot-dropzone"
-                        htmlFor="reg-paymentScreenshot"
-                        tabIndex={0}
-                        aria-invalid={fieldError.field === 'paymentScreenshot'}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            fileInputRef.current?.click();
-                          }
-                        }}
-                        onDragOver={(e) => e.preventDefault()}
-                        onDrop={(e) => {
-                          e.preventDefault();
-                          handleScreenshotFile(e.dataTransfer.files?.[0]);
-                        }}
-                        className={`ui-transition flex cursor-pointer flex-col items-center justify-center rounded-[8px] border-2 border-dashed px-4 py-6 text-center outline-none focus-visible:ring-2 focus-visible:ring-[#7A1620] ${
-                          fieldError.field === 'paymentScreenshot'
-                            ? 'border-[#9E1420] bg-[#FFF7F7] ring-2 ring-[#9E1420]/25 hover:border-[#7A1620]'
-                            : 'border-[#B5A074] bg-[#FBF6EA] hover:border-[#7A1620] hover:bg-white'
-                        }`}
-                      >
-                        {compressingImage ? (
-                          <Loader2 className="mb-2 h-7 w-7 animate-spin text-[#7A1620]" />
-                        ) : (
-                          <UploadCloud className="mb-2 h-7 w-7 text-[#7A1620]" />
-                        )}
-                        <span className="text-[14px] font-semibold text-[#241914]">
-                          {compressingImage ? 'Processing screenshot...' : 'Upload payment screenshot *'}
-                        </span>
-                        <span className="mt-1 text-[12px] text-[#5C4B3B]">
-                          JPG, PNG or WEBP · maximum 1 MB (larger images are compressed automatically)
-                        </span>
-                      </label>
-                    ) : (
-                      <div
-                        className={`flex items-center justify-between gap-3 rounded-[8px] border bg-white p-3 ${
-                          fieldError.field === 'paymentScreenshot'
-                            ? 'border-[#9E1420] ring-2 ring-[#9E1420]/25'
-                            : 'border-[#34A853]/50'
-                        }`}
-                      >
-                        <div className="flex min-w-0 items-center gap-3">
-                          <img
-                            src={formData.paymentScreenshot}
-                            alt="Uploaded payment screenshot preview"
-                            className="h-14 w-14 shrink-0 rounded-[5px] border border-[#D4C39D] object-cover"
-                          />
-                          <div className="min-w-0">
-                            <p className="truncate text-[14px] font-semibold text-[#241914]">
-                              {formData.paymentScreenshotName || 'Payment screenshot uploaded'}
-                            </p>
-                            <p className="text-[12px] font-medium text-[#1E7E3E]">
-                              Ready ({formData.paymentScreenshotSizeKb} KB)
-                            </p>
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={clearScreenshot}
-                          aria-label="Remove payment screenshot"
-                          className="ui-transition inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[5px] border border-[#B5A074] bg-[#FAF4E6] text-[#7A1620] hover:border-[#7A1620] cursor-pointer"
-                        >
-                          <X className="h-4 w-4" />
-                        </button>
-                      </div>
-                    )}
-                    {renderFieldError('paymentScreenshot')}
-                  </div>
-                </div>
-                )}
-
                 {/* Declaration Checkbox */}
                 <div id="reg-acceptedRules-box" className="scroll-mt-24">
                   <label
@@ -1334,13 +922,13 @@ export default function RegistrationForm({ events = [], preselectedEventId = nul
                 </div>
 
                 {/* Submit Row + Crimson Wax Seal */}
-                <div className="flex items-center justify-between gap-4 pt-2">
+                <div className="flex items-center justify-between gap-3 pt-2 sm:gap-4">
                   <motion.button
                     type="submit"
                     disabled={loading || events.length === 0}
                     whileHover={loading || events.length === 0 ? undefined : { scale: 1.015, y: -1 }}
                     whileTap={loading || events.length === 0 ? undefined : { scale: 0.985 }}
-                    className={`ui-transition inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-[5px] border px-6 text-[16px] font-semibold ${
+                    className={`ui-transition inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-[5px] border px-4 text-[14.5px] font-semibold whitespace-nowrap sm:px-6 sm:text-[16px] ${
                       events.length === 0
                         ? 'cursor-not-allowed border-[#B4A075] bg-[#D6C59E] text-[#4C3D2E]'
                         : 'cursor-pointer border-[#C9A24A] bg-[#7D1822] text-[#FAF1DC] hover:bg-[#961D29]'
@@ -1349,25 +937,45 @@ export default function RegistrationForm({ events = [], preselectedEventId = nul
                     {loading ? (
                       <>
                         <Loader2 className="h-4 w-4 animate-spin" />
-                        <span>Verifying screenshot &amp; submitting...</span>
+                        <span>Submitting registration...</span>
                       </>
                     ) : (
                       <span>Complete registration</span>
                     )}
                   </motion.button>
 
-                  <WaxSealStamp />
+                  <WaxSealStamp hasUnrolled={hasUnrolled} shouldReduceMotion={Boolean(shouldReduceMotion)} />
                 </div>
               </form>
             </div>
+            </motion.div>
+
+            {/* Bottom Rolled Scroll Track — glides cleanly from top cylinder down to bottom edge */}
+            <motion.div
+              aria-hidden="true"
+              style={{ y: bottomRollerY }}
+              className="pointer-events-none absolute inset-0 z-20 will-change-transform"
+            >
+              <div className="relative -top-px">
+                {/* Inner curled parchment shadow directly above the unrolling cylinder */}
+                <motion.div
+                  style={{ opacity: rollCurlShadowOpacity }}
+                  className="pointer-events-none absolute -top-8 left-px right-px h-8 bg-gradient-to-b from-transparent via-[#4A2E14]/15 to-[#2D1A0E]/36"
+                />
+                <ScrollCylinder
+                  position="bottom"
+                  rollTextureY={bottomRollTextureY}
+                  scaleY={bottomRollScaleY}
+                  glintX={glintX}
+                  glintOpacity={glintOpacity}
+                />
+              </div>
+            </motion.div>
           </div>
 
-          {/* Bottom Rolled Scroll Cylinder */}
-          <div className="relative mx-[-10px] sm:mx-[-18px] h-5 rounded-full border border-[#8E6F3A] bg-gradient-to-b from-[#F5EBD3] via-[#DFCCA1] to-[#AE9159] shadow-[0_8px_16px_rgba(0,0,0,0.45)]">
-            <span className="absolute -left-1.5 top-0.5 h-4 w-3.5 rounded-l-full border border-[#7C5A25] bg-gradient-to-b from-[#E9C978] to-[#9E7732]" />
-            <span className="absolute -right-1.5 top-0.5 h-4 w-3.5 rounded-r-full border border-[#7C5A25] bg-gradient-to-b from-[#E9C978] to-[#9E7732]" />
-          </div>
-        </motion.div>
+          {/* Reserves the resting footprint of the bottom cylinder in layout flow */}
+          <div className="h-5" aria-hidden="true" />
+        </div>
       </div>
     </section>
   );

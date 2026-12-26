@@ -1,5 +1,5 @@
 import React from 'react';
-import { Calendar, MapPin, Users, ArrowRight, IndianRupee } from 'lucide-react';
+import { Calendar, MapPin, Users, ArrowRight } from 'lucide-react';
 import { motion } from 'framer-motion';
 
 export default function EventCard({ event, index = 0, onShowDetails }) {
@@ -7,16 +7,6 @@ export default function EventCard({ event, index = 0, onShowDetails }) {
   const count = Number(event.registeredCount) || 0;
   const available = Math.max(0, maxSeats - count);
   const isFull = count >= maxSeats;
-  const feeAmount =
-    event.registrationFee !== undefined && event.registrationFee !== ''
-      ? Math.max(0, Number(event.registrationFee) || 0)
-      : 100;
-  const feeLabel =
-    feeAmount === 0
-      ? 'Free entry'
-      : event.feeType === 'flat'
-      ? `₹${feeAmount} / team`
-      : `₹${feeAmount} / member`;
 
   return (
     <motion.article
@@ -68,12 +58,6 @@ export default function EventCard({ event, index = 0, onShowDetails }) {
               <MapPin className="h-4 w-4 shrink-0 text-[#7A1620]" aria-hidden="true" />
               <span className="truncate">{event.venue || 'KASC Campus'}</span>
             </div>
-            {feeAmount > 0 && (
-              <div className="flex items-center gap-2 font-semibold text-[#7A1620]">
-                <IndianRupee className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>{feeLabel}</span>
-              </div>
-            )}
           </div>
         </div>
 

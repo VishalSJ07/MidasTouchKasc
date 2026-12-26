@@ -4,30 +4,25 @@ import crypto from 'crypto';
 import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { createWorker } from 'tesseract.js';
-import engData from '@tesseract.js-data/eng';
-import { Jimp } from 'jimp';
+import {
+  deriveEventSheetSchema,
+  formatTeamTypeLabel as formatSchemaTeamLabel,
+} from './eventSheetSchema.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = process.env.PORT || 5000;
-const FEE_PER_MEMBER = 100;
 
 app.use(cors());
 app.use(express.json({ limit: '5mb' }));
 
 const EVENTS_FILE = path.join(__dirname, 'data', 'events.json');
 const REGISTRATIONS_FILE = path.join(__dirname, 'data', 'registrations.json');
-const PAYMENT_CONFIG_FILE = path.join(__dirname, 'data', 'payment-config.json');
 const ADMIN_AUTH_FILE = path.join(__dirname, 'data', 'admin-auth.json');
-const UPLOADS_DIR = path.join(__dirname, 'uploads');
-const DEFAULT_PAYMENT_CONFIG = {
-  upiId: '',
-  qrCodeUrl: '',
-  feePerMember: FEE_PER_MEMBER,
-};
+const EXPORTS_DIR = path.join(__dirname, 'data', 'exports');
+const EXPORTS_MANIFEST_FILE = path.join(EXPORTS_DIR, 'manifest.json');
 const DEFAULT_ADMIN_AUTH = {
   algorithm: 'scrypt',
   salt: 'fc04c1ebc52a5618bc69891c373d012c',
@@ -35,7 +30,6 @@ const DEFAULT_ADMIN_AUTH = {
   sessionSecret: crypto.randomBytes(32).toString('hex'),
 };
 
-await fs.mkdir(UPLOADS_DIR, { recursive: true });
 await readDataSafeInit();
 
 async function readDataSafeInit() {
@@ -43,6 +37,417 @@ async function readDataSafeInit() {
     await fs.access(ADMIN_AUTH_FILE);
   } catch {
     await fs.writeFile(ADMIN_AUTH_FILE, JSON.stringify(DEFAULT_ADMIN_AUTH, null, 2), 'utf-8');
+  }
+  await fs.mkdir(EXPORTS_DIR, { recursive: true });
+}
+
+async function safeUnlinkExport(filename) {
+  if (!filename || typeof filename !== 'string') return;
+  const safeName = path.basename(filename);
+  if (safeName === '.' || safeName === '..' || safeName === 'manifest.json') return;
+  try {
+    await fs.unlink(path.join(EXPORTS_DIR, safeName));
+  } catch (err) {
+    if (err.code !== 'ENOENT') {
+      console.error(`Failed to remove stale export file "${safeName}":`, err);
+    }
+  }
+}
+
+async function readExportsManifest() {
+  try {
+    const raw = await fs.readFile(EXPORTS_MANIFEST_FILE, 'utf-8');
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (err) {
+    if (err.code === 'ENOENT') return {};
+    return {};
+  }
+}
+
+async function writeExportsManifest(manifest) {
+  await fs.mkdir(EXPORTS_DIR, { recursive: true });
+  await fs.writeFile(EXPORTS_MANIFEST_FILE, JSON.stringify(manifest, null, 2), 'utf-8');
+}
+
+function buildEventExportSheetMeta(event, manifestEntry = null, includeCollege = false) {
+  const schema = deriveEventSheetSchema(event, { includeCollege });
+  return {
+    slug: schema.slug,
+    csvFilename: manifestEntry?.csvFilename || schema.csvFilename,
+    excelFilename: manifestEntry?.excelFilename || schema.excelFilename,
+    detectedTags: schema.detectedTags,
+    customColumns: schema.customColumns.map((c) => ({
+      key: c.key,
+      label: c.label,
+      source: c.source,
+    })),
+    columnLabels: schema.columns.map((c) => c.label),
+    totalColumns: schema.columns.length,
+    updatedAt: manifestEntry?.updatedAt || null,
+    csvUrl: `/api/events/${encodeURIComponent(event.id)}/export/csv`,
+    excelUrl: `/api/events/${encodeURIComponent(event.id)}/export/excel`,
+  };
+}
+
+function buildSingleEventExportPayload(event, registrations) {
+  const eventRegs = registrations.filter(
+    (r) => Array.isArray(r.events) && r.events.includes(event.id)
+  );
+  const includeCollege = eventRegs.some((r) => String(r.college || '').trim().length > 0);
+  const schema = deriveEventSheetSchema(event, { includeCollege });
+
+  let maleCount = 0;
+  let femaleCount = 0;
+  let ugCount = 0;
+  let pgCount = 0;
+  let totalHeadcount = 0;
+
+  const formattedRows = eventRegs.map((r, idx) => {
+    const gender = normalizeGender(r.gender);
+    if (gender === 'M') maleCount += 1;
+    else if (gender === 'F') femaleCount += 1;
+
+    const studyLevel = inferStudyLevel(r.yearOrRole, r.studyLevel);
+    if (studyLevel === 'UG') ugCount += 1;
+    else if (studyLevel === 'PG') pgCount += 1;
+
+    const teammatesList = Array.isArray(r.teamMembers) ? r.teamMembers.filter(Boolean) : [];
+    const teamSize = 1 + teammatesList.length;
+    totalHeadcount += teamSize;
+
+    const regDateObj = r.registeredAt ? new Date(r.registeredAt) : null;
+    const regDate = regDateObj
+      ? regDateObj.toLocaleDateString('en-IN', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+        })
+      : '—';
+    const regTime = regDateObj
+      ? regDateObj.toLocaleTimeString('en-IN', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: true,
+        })
+      : '—';
+
+    return {
+      sNo: idx + 1,
+      ticketId: r.ticketId || '—',
+      fullName: r.fullName || '—',
+      gender: gender || '—',
+      email: r.email || '—',
+      phone: r.phone || '—',
+      college: r.college || '—',
+      studyLevel: studyLevel || '—',
+      yearOrRole: r.yearOrRole || '—',
+      department: r.department || '—',
+      teamName: r.teamName || '—',
+      teammates: teammatesList.length > 0 ? teammatesList.join(' | ') : '—',
+      teamSize,
+      regDate,
+      regTime,
+      status: r.status || 'Confirmed',
+    };
+  });
+
+  const maxSeats = Number(event.maxSeats) || 50;
+  const registered = formattedRows.length;
+  const seatsLeft = Math.max(0, maxSeats - registered);
+  const fillPctNum = Math.min(100, Math.round((registered / maxSeats) * 100));
+  const eventStatus = registered >= maxSeats ? 'Sold Out' : fillPctNum >= 80 ? 'Filling Fast' : 'Open';
+  const now = new Date();
+  const generatedAt = now.toISOString();
+  const generatedDateStr = now.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+  const generatedTimeStr = now.toLocaleTimeString('en-IN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+
+  const eventNumStr = String(Number(event.eventNumber) || 1).padStart(2, '0');
+  const teamFormatLabel = formatSchemaTeamLabel(event.teamType);
+  const rulesText = Array.isArray(event.rules) && event.rules.length > 0
+    ? event.rules.join(' | ')
+    : 'Not specified';
+  const coordinatorDisplay =
+    [event.coordinatorName, event.coordinatorContact].filter(Boolean).join(' — ') || 'Not specified';
+  const customColLabels = schema.customColumns.map((c) => c.label);
+  const tailoredNote =
+    schema.detectedTags.length > 0
+      ? `${schema.detectedTags.join(', ')}${customColLabels.length ? ` (Added: ${customColLabels.join(', ')})` : ''}`
+      : 'Standard delegate & event-day check-in sheet';
+
+  // ---- Build CSV ----
+  const csvLines = [];
+  csvLines.push(csvRow([`═══ MIDAS TOUCH '27 — EVENT ${eventNumStr}: ${event.name} ═══`]));
+  csvLines.push(csvRow(['Kongunadu Arts and Science College (Autonomous), Coimbatore – 641 029']));
+  csvLines.push('');
+  csvLines.push(csvRow(['── EVENT DETAILS & DESCRIPTION ──']));
+  csvLines.push(csvRow(['Event No.', eventNumStr, 'Event Name', event.name, 'Category', event.category || 'General']));
+  csvLines.push(csvRow(['Tagline', event.tagline || '—', 'Team Format', teamFormatLabel, 'Status', eventStatus]));
+  csvLines.push(csvRow(['Description', event.description || 'No description provided yet.']));
+  csvLines.push(csvRow(['Schedule', `${event.date || 'March 2027'} · ${event.time || '10:00 AM'}`, 'Venue', event.venue || 'KASC Campus, Coimbatore', 'Awards', event.prizePool || 'Trophies + Certificates']));
+  csvLines.push(csvRow(['Rules & Guidelines', rulesText]));
+  csvLines.push(csvRow(['Coordinator', coordinatorDisplay, 'Last Synced', `${generatedDateStr} ${generatedTimeStr}`]));
+  csvLines.push(csvRow(['Tailored Sheet Columns', tailoredNote]));
+  csvLines.push('');
+  csvLines.push(csvRow(['── EVENT REGISTRATION SUMMARY ──']));
+  csvLines.push(csvRow(['Registered', 'Total Headcount', 'Max Seats', 'Seats Left', 'Fill %', 'Male (M)', 'Female (F)', 'UG', 'PG']));
+  csvLines.push(csvRow([registered, totalHeadcount, maxSeats, seatsLeft, `${fillPctNum}%`, maleCount, femaleCount, ugCount, pgCount]));
+  csvLines.push('');
+  csvLines.push(csvRow([`── ${String(event.name || 'EVENT').toUpperCase()} — DELEGATE & EVENT-DAY ROSTER ──`]));
+  csvLines.push(csvRow(schema.columns.map((c) => c.label)));
+
+  if (formattedRows.length === 0) {
+    const emptyCells = schema.columns.map((_, i) =>
+      i === 0 ? '—' : i === 2 ? 'No registrations yet — ready for event-day entries.' : ''
+    );
+    csvLines.push(csvRow(emptyCells));
+  } else {
+    for (const r of formattedRows) {
+      csvLines.push(
+        csvRow(
+          schema.columns.map((col) => {
+            if (col.isBlank) return '';
+            const val = r[col.key] ?? '';
+            return col.isPhone ? { value: val, isPhone: true } : val;
+          })
+        )
+      );
+    }
+  }
+  const csvContent = `\uFEFF${csvLines.join('\r\n')}`;
+
+  // ---- Build Styled Excel (.xls) ----
+  const colCount = schema.columns.length;
+  const headerClassForGroup = (group) => {
+    if (group === 'team') return 'th-navy';
+    if (group === 'custom') return 'th-emerald';
+    if (group === 'organizer') return 'th-gold';
+    return 'th-crimson';
+  };
+
+  const excelHtml = `<!DOCTYPE html>
+<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    body { font-family: Calibri, 'Segoe UI', Arial, sans-serif; color: #241914; }
+    table { border-collapse: collapse; margin-bottom: 16px; }
+    th, td { border: 1px solid #C8B58D; padding: 7px 10px; font-size: 11pt; vertical-align: middle; }
+    .banner { background: #7A1620; color: #FAF1DC; font-size: 15pt; font-weight: 700; text-align: left; padding: 12px 14px; border: 1px solid #C9A24A; }
+    .subbanner { background: #EFE3CA; color: #3C2B1E; font-size: 10.5pt; font-weight: 600; }
+    .section-title { background: #1B2D59; color: #F5EEDB; font-size: 11pt; font-weight: 700; padding: 7px 10px; }
+    .meta-key { background: #F5ECDA; color: #3C2B1E; font-weight: 700; width: 150px; }
+    .meta-val { background: #FFFFFF; color: #241914; }
+    .th-crimson { background: #7A1620; color: #FAF1DC; font-weight: 700; white-space: nowrap; }
+    .th-navy { background: #1B2D59; color: #F5EEDB; font-weight: 700; white-space: nowrap; }
+    .th-emerald { background: #1F5A45; color: #F0FBF6; font-weight: 700; white-space: nowrap; }
+    .th-gold { background: #C9A24A; color: #1C1108; font-weight: 700; white-space: nowrap; }
+    .row-even { background: #FFFFFF; }
+    .row-odd { background: #FAF4E6; }
+    .num { text-align: center; }
+    .text-cell { mso-number-format: "\\@"; }
+    .legend-note { font-size: 9.5pt; color: #5C4B3B; background: #FAF4E6; }
+  </style>
+</head>
+<body>
+  <table>
+    <tr><td colspan="${colCount}" class="banner">MIDAS TOUCH '27 — EVENT ${escapeHtml(eventNumStr)}: ${escapeHtml(event.name)}</td></tr>
+    <tr><td colspan="${colCount}" class="subbanner">Kongunadu Arts and Science College (Autonomous), Coimbatore – 641 029 &nbsp;|&nbsp; Category: ${escapeHtml(event.category || 'General')} &nbsp;|&nbsp; Last Synced: ${escapeHtml(generatedDateStr)} ${escapeHtml(generatedTimeStr)}</td></tr>
+  </table>
+
+  <table>
+    <tr><td colspan="6" class="section-title">EVENT PROFILE &amp; DESCRIPTION</td></tr>
+    <tr>
+      <td class="meta-key">Event Name</td>
+      <td class="meta-val"><b>${escapeHtml(event.name)}</b></td>
+      <td class="meta-key">Category</td>
+      <td class="meta-val">${escapeHtml(event.category || 'General')}</td>
+      <td class="meta-key">Team Format</td>
+      <td class="meta-val">${escapeHtml(teamFormatLabel)}</td>
+    </tr>
+    <tr>
+      <td class="meta-key">Tagline</td>
+      <td class="meta-val" colspan="3">${escapeHtml(event.tagline || '—')}</td>
+      <td class="meta-key">Status</td>
+      <td class="meta-val"><b>${escapeHtml(eventStatus)}</b></td>
+    </tr>
+    <tr>
+      <td class="meta-key">Description</td>
+      <td class="meta-val" colspan="5">${escapeHtml(event.description || 'No description provided yet.')}</td>
+    </tr>
+    <tr>
+      <td class="meta-key">Schedule</td>
+      <td class="meta-val">${escapeHtml(`${event.date || 'March 2027'} · ${event.time || '10:00 AM'}`)}</td>
+      <td class="meta-key">Venue</td>
+      <td class="meta-val">${escapeHtml(event.venue || 'KASC Campus, Coimbatore')}</td>
+      <td class="meta-key">Awards</td>
+      <td class="meta-val">${escapeHtml(event.prizePool || 'Trophies + Certificates')}</td>
+    </tr>
+    <tr>
+      <td class="meta-key">Rules &amp; Guidelines</td>
+      <td class="meta-val" colspan="5">${escapeHtml(rulesText)}</td>
+    </tr>
+    <tr>
+      <td class="meta-key">Coordinator</td>
+      <td class="meta-val" colspan="2">${escapeHtml(coordinatorDisplay)}</td>
+      <td class="meta-key">Tailored Sheet Fields</td>
+      <td class="meta-val" colspan="2">${escapeHtml(tailoredNote)}</td>
+    </tr>
+  </table>
+
+  <table>
+    <tr><td colspan="9" class="section-title">REGISTRATION &amp; CAPACITY SUMMARY</td></tr>
+    <tr>
+      <th class="th-gold">Registered</th>
+      <th class="th-gold">Total Headcount</th>
+      <th class="th-gold">Max Seats</th>
+      <th class="th-gold">Seats Left</th>
+      <th class="th-gold">Fill %</th>
+      <th class="th-gold">Male (M)</th>
+      <th class="th-gold">Female (F)</th>
+      <th class="th-gold">UG</th>
+      <th class="th-gold">PG</th>
+    </tr>
+    <tr class="row-odd">
+      <td class="num"><b>${registered}</b></td>
+      <td class="num"><b>${totalHeadcount}</b></td>
+      <td class="num">${maxSeats}</td>
+      <td class="num">${seatsLeft}</td>
+      <td class="num">${fillPctNum}%</td>
+      <td class="num">${maleCount}</td>
+      <td class="num">${femaleCount}</td>
+      <td class="num">${ugCount}</td>
+      <td class="num">${pgCount}</td>
+    </tr>
+  </table>
+
+  <table>
+    <tr><td colspan="${colCount}" class="section-title">EVENT-SPECIFIC ROSTER (${registered} REGISTERED) — COLOR KEY: CRIMSON = DELEGATE &nbsp;|&nbsp; NAVY = TEAM &nbsp;|&nbsp; EMERALD = DESCRIPTION-BASED &nbsp;|&nbsp; GOLD = EVENT-DAY JUDGING</td></tr>
+    <tr>
+      ${schema.columns
+        .map((col) => `<th class="${headerClassForGroup(col.group)}">${escapeHtml(col.label)}</th>`)
+        .join('')}
+    </tr>
+    ${formattedRows.length === 0
+      ? `<tr class="row-even"><td colspan="${colCount}" class="legend-note">No registrations yet — columns are tailored from the event description and ready for incoming delegates and event-day judging.</td></tr>`
+      : formattedRows
+          .map(
+            (r, i) => `<tr class="${i % 2 === 0 ? 'row-even' : 'row-odd'}">${schema.columns
+              .map((col) => {
+                if (col.isBlank) return `<td></td>`;
+                const rawVal = r[col.key] ?? '';
+                const classes = [];
+                if (col.isCenter) classes.push('num');
+                if (col.isText) classes.push('text-cell');
+                const clsAttr = classes.length ? ` class="${classes.join(' ')}"` : '';
+                const text = col.key === 'fullName' || col.key === 'ticketId'
+                  ? `<b>${escapeHtml(rawVal)}</b>`
+                  : escapeHtml(rawVal);
+                return `<td${clsAttr}>${text}</td>`;
+              })
+              .join('')}</tr>`
+          )
+          .join('')}
+  </table>
+</body>
+</html>`;
+
+  return {
+    schema,
+    eventRegs,
+    summary: { registered, totalHeadcount, maxSeats, seatsLeft, fillPct: fillPctNum, status: eventStatus },
+    csvContent,
+    excelContent: `\uFEFF${excelHtml}`,
+    generatedAt,
+  };
+}
+
+async function syncEventExportFiles(eventId) {
+  const events = await readData(EVENTS_FILE, []);
+  const event = events.find((e) => e.id === eventId);
+  if (!event) return null;
+
+  const registrations = await readData(REGISTRATIONS_FILE, []);
+  const payload = buildSingleEventExportPayload(event, registrations);
+  const { schema, csvContent, excelContent, generatedAt } = payload;
+
+  await fs.mkdir(EXPORTS_DIR, { recursive: true });
+  const manifest = await readExportsManifest();
+  const prev = manifest[event.id];
+
+  // Clean up old files if event was renamed and slug changed
+  if (prev?.csvFilename && prev.csvFilename !== schema.csvFilename) {
+    await safeUnlinkExport(prev.csvFilename);
+  }
+  if (prev?.excelFilename && prev.excelFilename !== schema.excelFilename) {
+    await safeUnlinkExport(prev.excelFilename);
+  }
+
+  await fs.writeFile(path.join(EXPORTS_DIR, schema.csvFilename), csvContent, 'utf-8');
+  await fs.writeFile(path.join(EXPORTS_DIR, schema.excelFilename), excelContent, 'utf-8');
+
+  manifest[event.id] = {
+    eventId: event.id,
+    eventNumber: event.eventNumber,
+    eventName: event.name,
+    csvFilename: schema.csvFilename,
+    excelFilename: schema.excelFilename,
+    detectedTags: schema.detectedTags,
+    customColumnCount: schema.customColumns.length,
+    columnLabels: schema.columns.map((c) => c.label),
+    updatedAt: generatedAt,
+  };
+  await writeExportsManifest(manifest);
+
+  return {
+    ...payload,
+    exportSheet: buildEventExportSheetMeta(
+      event,
+      manifest[event.id],
+      payload.eventRegs.some((r) => String(r.college || '').trim().length > 0)
+    ),
+  };
+}
+
+async function removeEventExportFiles(eventId) {
+  const manifest = await readExportsManifest();
+  const entry = manifest[eventId];
+  if (entry) {
+    await safeUnlinkExport(entry.csvFilename);
+    await safeUnlinkExport(entry.excelFilename);
+    delete manifest[eventId];
+    await writeExportsManifest(manifest);
+  }
+}
+
+async function syncAllEventExportFiles() {
+  try {
+    const events = await readData(EVENTS_FILE, []);
+    const activeIds = new Set(events.map((e) => e.id));
+    for (const ev of events) {
+      await syncEventExportFiles(ev.id);
+    }
+    const manifest = await readExportsManifest();
+    let changed = false;
+    for (const id of Object.keys(manifest)) {
+      if (!activeIds.has(id)) {
+        await safeUnlinkExport(manifest[id]?.csvFilename);
+        await safeUnlinkExport(manifest[id]?.excelFilename);
+        delete manifest[id];
+        changed = true;
+      }
+    }
+    if (changed) await writeExportsManifest(manifest);
+  } catch (err) {
+    console.error('Failed to sync per-event export files:', err);
   }
 }
 
@@ -125,15 +530,6 @@ async function requireAdminAuth(req, res, next) {
     return res.status(500).json({ success: false, message: 'Authentication check failed' });
   }
 }
-
-app.use(
-  '/api/uploads',
-  (req, res, next) => {
-    if (path.basename(req.path).startsWith('qr-')) return next();
-    return requireAdminAuth(req, res, next);
-  },
-  express.static(UPLOADS_DIR)
-);
 
 // Helper to read JSON
 async function readData(filePath, defaultData = []) {
@@ -223,163 +619,12 @@ function normalizeGender(value = '') {
   return '';
 }
 
-function resolvePaymentStatus(reg = {}) {
-  if (reg.paymentStatus) return reg.paymentStatus;
-  if (reg.transactionId || reg.paymentScreenshotUrl) return 'Pending Verification';
-  return 'Not Recorded';
-}
-
 function escapeHtml(value = '') {
   return String(value ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
-}
-
-function parseImageDataUrl(dataUrl, label = 'Image') {
-  if (!dataUrl || typeof dataUrl !== 'string') {
-    throw new Error(`${label} is required`);
-  }
-  const match = dataUrl.match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=\s]+)$/i);
-  if (!match) {
-    throw new Error(`Invalid ${label.toLowerCase()} format. Upload JPG, PNG, or WEBP.`);
-  }
-  const ext = match[1].toLowerCase() === 'jpeg' ? 'jpg' : match[1].toLowerCase();
-  const buffer = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
-  if (buffer.length === 0) {
-    throw new Error(`${label} file is empty.`);
-  }
-  if (buffer.length > 2 * 1024 * 1024) {
-    throw new Error(`${label} exceeds maximum compressed size (2 MB).`);
-  }
-  return { ext, buffer };
-}
-
-async function writeUploadBuffer(buffer, ext, prefix = 'pay') {
-  const filename = `${prefix}-${Date.now()}-${Math.random().toString(36).substring(2, 7)}.${ext}`;
-  await fs.writeFile(path.join(UPLOADS_DIR, filename), buffer);
-  return `/api/uploads/${filename}`;
-}
-
-function normalizeAlnum(value = '') {
-  return String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-}
-
-function normalizeOcrHomoglyphs(value = '') {
-  return String(value || '')
-    .replace(/O/g, '0')
-    .replace(/[IL]/g, '1')
-    .replace(/Z/g, '2')
-    .replace(/S/g, '5')
-    .replace(/B/g, '8');
-}
-
-function doesOcrTextMatchTxn(ocrText, cleanTxn) {
-  const cleanOcr = normalizeAlnum(ocrText);
-  if (!cleanOcr || !cleanTxn) return false;
-  if (cleanOcr.includes(cleanTxn)) return true;
-  return normalizeOcrHomoglyphs(cleanOcr).includes(normalizeOcrHomoglyphs(cleanTxn));
-}
-
-let ocrWorkerPromise = null;
-let ocrQueue = Promise.resolve();
-
-async function getOcrWorker() {
-  if (!ocrWorkerPromise) {
-    ocrWorkerPromise = createWorker('eng', 1, {
-      langPath: engData.langPath,
-      gzip: engData.gzip,
-      cacheMethod: 'none',
-    }).catch((err) => {
-      ocrWorkerPromise = null;
-      throw err;
-    });
-  }
-  return ocrWorkerPromise;
-}
-
-async function recognizeBufferText(buffer) {
-  const worker = await getOcrWorker();
-  const { data } = await worker.recognize(buffer);
-  return data?.text || '';
-}
-
-function verifyTransactionIdInScreenshot(imageBuffer, transactionId) {
-  const cleanTxn = normalizeAlnum(transactionId);
-
-  const runTask = async () => {
-    const candidateBuffers = [];
-
-    try {
-      const img = await Jimp.read(imageBuffer);
-      if (img.width < 1000) {
-        img.resize({ w: 1000 });
-      }
-      img.greyscale().contrast(0.3);
-      candidateBuffers.push(await img.getBuffer('image/png'));
-
-      const inverted = img.clone().invert();
-      candidateBuffers.push(await inverted.getBuffer('image/png'));
-    } catch {
-      // Fallback to raw image buffer (e.g. if format unsupported by Jimp)
-    }
-    candidateBuffers.push(imageBuffer);
-
-    let combinedOcrText = '';
-    for (const buf of candidateBuffers) {
-      try {
-        const text = await recognizeBufferText(buf);
-        if (text) {
-          combinedOcrText += `\n${text}`;
-        }
-        if (doesOcrTextMatchTxn(text, cleanTxn) || doesOcrTextMatchTxn(combinedOcrText, cleanTxn)) {
-          return {
-            matched: true,
-            hasReadableText: true,
-          };
-        }
-      } catch (err) {
-        // Reset worker on internal OCR error so subsequent registrations remain healthy
-        if (ocrWorkerPromise) {
-          const prev = ocrWorkerPromise;
-          ocrWorkerPromise = null;
-          prev.then((w) => w.terminate().catch(() => {})).catch(() => {});
-        }
-        console.error('OCR pass error:', err.message);
-      }
-    }
-
-    const readableChars = normalizeAlnum(combinedOcrText).length;
-    return {
-      matched: false,
-      hasReadableText: readableChars >= 6,
-    };
-  };
-
-  const resultPromise = ocrQueue.then(runTask, runTask);
-  ocrQueue = resultPromise.catch(() => {});
-  return resultPromise;
-}
-
-function resolveEventFeeInfo(ev = {}, fallbackFee = FEE_PER_MEMBER) {
-  const rawFee = ev.registrationFee;
-  const amount =
-    rawFee !== undefined && rawFee !== '' && !Number.isNaN(Number(rawFee))
-      ? Math.max(0, Number(rawFee))
-      : fallbackFee;
-  const feeType = ev.feeType === 'flat' ? 'flat' : 'per_member';
-  return { amount, feeType };
-}
-
-function computeRegistrationPaymentAmount(selectedEvents = [], memberCount = 1, fallbackFee = FEE_PER_MEMBER) {
-  if (!Array.isArray(selectedEvents) || selectedEvents.length === 0) {
-    return memberCount * fallbackFee;
-  }
-  return selectedEvents.reduce((sum, ev) => {
-    const { amount, feeType } = resolveEventFeeInfo(ev, fallbackFee);
-    return sum + (feeType === 'flat' ? amount : amount * memberCount);
-  }, 0);
 }
 
 async function buildExportDataset({ search, eventId }) {
@@ -410,8 +655,6 @@ async function buildExportDataset({ search, eventId }) {
         (r.yearOrRole || '').toLowerCase().includes(q) ||
         (r.gender || '').toLowerCase().includes(q) ||
         (r.ticketId || '').toLowerCase().includes(q) ||
-        (r.transactionId || '').toLowerCase().includes(q) ||
-        resolvePaymentStatus(r).toLowerCase().includes(q) ||
         (r.teamName && r.teamName.toLowerCase().includes(q)) ||
         (Array.isArray(r.teamMembers) && r.teamMembers.some((m) => m.toLowerCase().includes(q)))
     );
@@ -427,11 +670,6 @@ async function buildExportDataset({ search, eventId }) {
   let femaleCount = 0;
   let teamRegCount = 0;
   let totalHeadcount = 0;
-  let verifiedPayments = 0;
-  let pendingPayments = 0;
-  let rejectedPayments = 0;
-  let totalExpectedFees = 0;
-  let verifiedFees = 0;
   const eventCounts = {};
 
   const rows = filtered.map((r, idx) => {
@@ -453,22 +691,6 @@ async function buildExportDataset({ search, eventId }) {
       teammatesList.length > 0 ||
       regEvents.some((ev) => isTeamEventType(ev.teamType));
     if (hasTeam) teamRegCount += 1;
-
-    const payStatus = resolvePaymentStatus(r);
-    const hasRecordedFee = r.paymentAmount !== undefined && r.paymentAmount !== null;
-    const amount = hasRecordedFee ? Number(r.paymentAmount) : teamSize * FEE_PER_MEMBER;
-    if (payStatus === 'Verified') {
-      verifiedPayments += 1;
-      verifiedFees += amount;
-      totalExpectedFees += amount;
-    } else if (payStatus === 'Pending Verification') {
-      pendingPayments += 1;
-      totalExpectedFees += amount;
-    } else if (payStatus === 'Rejected') {
-      rejectedPayments += 1;
-    } else if (payStatus !== 'Free / Exempt') {
-      totalExpectedFees += hasRecordedFee ? amount : 0;
-    }
 
     for (const evId of r.events || []) {
       eventCounts[evId] = (eventCounts[evId] || 0) + 1;
@@ -507,19 +729,6 @@ async function buildExportDataset({ search, eventId }) {
       teamName: r.teamName || '—',
       teammates: teammatesList.length > 0 ? teammatesList.join(' | ') : '—',
       teamSize,
-      feeDisplay:
-        payStatus === 'Free / Exempt'
-          ? '₹0 (Free)'
-          : hasRecordedFee
-          ? `₹${amount}`
-          : payStatus === 'Not Recorded'
-          ? '—'
-          : `₹${amount}`,
-      rawAmount: hasRecordedFee ? amount : payStatus === 'Not Recorded' ? 0 : amount,
-      transactionId: r.transactionId || '—',
-      ocrStatus: r.ocrVerified ? 'Matched' : r.transactionId ? 'Manual' : '—',
-      paymentStatus: payStatus,
-      screenshotStatus: r.paymentScreenshotUrl ? 'Uploaded' : '—',
       regDate,
       regTime,
       status: r.status || 'Confirmed',
@@ -579,11 +788,6 @@ async function buildExportDataset({ search, eventId }) {
       pgCount,
       teamRegCount,
       individualCount: filtered.length - teamRegCount,
-      verifiedPayments,
-      pendingPayments,
-      rejectedPayments,
-      verifiedFees,
-      totalExpectedFees,
     },
   };
 }
@@ -629,94 +833,40 @@ app.post('/api/admin/logout', (req, res) => {
   res.json({ success: true });
 });
 
-// 0. Payment Configuration (UPI ID & QR — blank until organizer sets them)
-app.get('/api/payment-config', async (req, res) => {
-  try {
-    const config = await readData(PAYMENT_CONFIG_FILE, DEFAULT_PAYMENT_CONFIG);
-    res.json({
-      success: true,
-      config: {
-        upiId: (config.upiId || '').trim(),
-        qrCodeUrl: config.qrCodeUrl || '',
-        feePerMember: Number(config.feePerMember) || FEE_PER_MEMBER,
-      },
-    });
-  } catch (error) {
-    console.error('Error fetching payment config:', error);
-    res.status(500).json({ success: false, message: 'Failed to load payment settings' });
-  }
-});
-
-app.put('/api/payment-config', requireAdminAuth, async (req, res) => {
-  try {
-    const current = await readData(PAYMENT_CONFIG_FILE, DEFAULT_PAYMENT_CONFIG);
-    const { upiId, qrCodeDataUrl, clearQr, feePerMember } = req.body || {};
-
-    let nextQrCodeUrl = current.qrCodeUrl || '';
-    if (clearQr) {
-      if (nextQrCodeUrl.startsWith('/api/uploads/')) {
-        await fs.unlink(path.join(UPLOADS_DIR, path.basename(nextQrCodeUrl))).catch(() => {});
-      }
-      nextQrCodeUrl = '';
-    } else if (qrCodeDataUrl) {
-      const { ext, buffer } = parseImageDataUrl(qrCodeDataUrl, 'QR code image');
-      if (nextQrCodeUrl.startsWith('/api/uploads/')) {
-        await fs.unlink(path.join(UPLOADS_DIR, path.basename(nextQrCodeUrl))).catch(() => {});
-      }
-      nextQrCodeUrl = await writeUploadBuffer(buffer, ext, 'qr');
-    }
-
-    const updated = {
-      upiId: upiId !== undefined ? String(upiId).trim() : (current.upiId || ''),
-      qrCodeUrl: nextQrCodeUrl,
-      feePerMember: Number(feePerMember) > 0 ? Number(feePerMember) : (Number(current.feePerMember) || FEE_PER_MEMBER),
-    };
-
-    await writeData(PAYMENT_CONFIG_FILE, updated);
-    res.json({
-      success: true,
-      message: 'Payment settings updated successfully',
-      config: updated,
-    });
-  } catch (error) {
-    console.error('Error updating payment config:', error);
-    res.status(400).json({ success: false, message: error.message || 'Failed to update payment settings' });
-  }
-});
-
-// 1. GET /api/events - Get all 7 events with live counts
+// 1. GET /api/events - Get all events with live counts
 app.get('/api/events', async (req, res) => {
   try {
     const events = await readData(EVENTS_FILE, []);
     const registrations = await readData(REGISTRATIONS_FILE, []);
-    const paymentConfig = await readData(PAYMENT_CONFIG_FILE, DEFAULT_PAYMENT_CONFIG);
-    const fallbackFee = Number(paymentConfig.feePerMember) || FEE_PER_MEMBER;
+    const manifest = await readExportsManifest();
 
     // Calculate registration counts
     const eventCounts = {};
+    const eventHasCollege = {};
     for (const reg of registrations) {
+      const hasCol = String(reg.college || '').trim().length > 0;
       if (Array.isArray(reg.events)) {
         for (const evId of reg.events) {
           eventCounts[evId] = (eventCounts[evId] || 0) + 1;
+          if (hasCol) eventHasCollege[evId] = true;
         }
       }
     }
 
     const eventsWithCounts = events.map((ev) => {
+      const { registrationFee: _fee, feeType: _feeType, ...eventRest } = ev;
       const registeredCount = eventCounts[ev.id] || 0;
       const maxSeats = Number(ev.maxSeats) || 50;
       const availableSeats = Math.max(0, maxSeats - registeredCount);
       const fillPercentage = Math.min(100, Math.round((registeredCount / maxSeats) * 100));
-      const feeInfo = resolveEventFeeInfo(ev, fallbackFee);
 
       return {
-        ...ev,
-        registrationFee: feeInfo.amount,
-        feeType: feeInfo.feeType,
+        ...eventRest,
         registeredCount,
         availableSeats,
         fillPercentage,
         isFull: registeredCount >= maxSeats,
+        exportSheet: buildEventExportSheetMeta(ev, manifest[ev.id] || null, Boolean(eventHasCollege[ev.id])),
       };
     });
 
@@ -737,9 +887,7 @@ app.get('/api/events/:id', async (req, res) => {
     }
 
     const registrations = await readData(REGISTRATIONS_FILE, []);
-    const paymentConfig = await readData(PAYMENT_CONFIG_FILE, DEFAULT_PAYMENT_CONFIG);
-    const fallbackFee = Number(paymentConfig.feePerMember) || FEE_PER_MEMBER;
-    const feeInfo = resolveEventFeeInfo(event, fallbackFee);
+    const { registrationFee: _fee, feeType: _feeType, ...eventRest } = event;
     const eventRegistrations = registrations.filter(
       (r) => Array.isArray(r.events) && r.events.includes(event.id)
     );
@@ -747,9 +895,7 @@ app.get('/api/events/:id', async (req, res) => {
     res.json({
       success: true,
       event: {
-        ...event,
-        registrationFee: feeInfo.amount,
-        feeType: feeInfo.feeType,
+        ...eventRest,
         registeredCount: eventRegistrations.length,
         registrations: eventRegistrations,
       },
@@ -769,30 +915,66 @@ app.put('/api/events/:id', requireAdminAuth, async (req, res) => {
       return res.status(404).json({ success: false, message: 'Event not found' });
     }
 
-    const rawFee = req.body.registrationFee;
-    const normalizedFee =
-      rawFee !== undefined && rawFee !== '' && !Number.isNaN(Number(rawFee))
-        ? Math.max(0, Number(rawFee))
-        : events[index].registrationFee;
+    const {
+      registrationFee: _oldFee,
+      feeType: _oldFeeType,
+      registeredCount: _oldCount,
+      availableSeats: _oldAvail,
+      fillPercentage: _oldPct,
+      isFull: _oldFull,
+      exportSheet: _oldSheet,
+      ...existingEvent
+    } = events[index];
+    const {
+      registrationFee: _reqFee,
+      feeType: _reqFeeType,
+      registeredCount: _reqCount,
+      availableSeats: _reqAvail,
+      fillPercentage: _reqPct,
+      isFull: _reqFull,
+      exportSheet: _reqSheet,
+      ...bodyRest
+    } = req.body || {};
+
+    const nextName =
+      bodyRest.name !== undefined ? String(bodyRest.name).trim() : existingEvent.name;
+    if (!nextName) {
+      return res.status(400).json({ success: false, message: 'Event name is required' });
+    }
+
+    const nextMaxSeats =
+      bodyRest.maxSeats !== undefined
+        ? Math.min(5000, Math.max(1, Math.round(Number(bodyRest.maxSeats) || 50)))
+        : existingEvent.maxSeats;
 
     const updated = {
-      ...events[index],
-      ...req.body,
-      ...(normalizedFee !== undefined ? { registrationFee: normalizedFee } : {}),
-      ...(req.body.feeType !== undefined
-        ? { feeType: req.body.feeType === 'flat' ? 'flat' : 'per_member' }
-        : {}),
+      ...existingEvent,
+      ...bodyRest,
+      name: nextName,
+      category:
+        bodyRest.category !== undefined
+          ? String(bodyRest.category).trim() || 'General'
+          : existingEvent.category,
+      maxSeats: nextMaxSeats,
+      rules:
+        bodyRest.rules !== undefined
+          ? Array.isArray(bodyRest.rules)
+            ? bodyRest.rules.map((r) => String(r || '').trim()).filter(Boolean)
+            : existingEvent.rules
+          : existingEvent.rules,
       id: events[index].id, // preserve id
       eventNumber: events[index].eventNumber, // preserve number
     };
 
     events[index] = updated;
     await writeData(EVENTS_FILE, events);
+    const synced = await syncEventExportFiles(updated.id);
 
     res.json({
       success: true,
-      message: `Event #${updated.eventNumber} "${updated.name}" updated successfully`,
+      message: `Event #${updated.eventNumber} "${updated.name}" updated and its CSV/Excel sheet refreshed.`,
       event: updated,
+      exportSheet: synced?.exportSheet || null,
     });
   } catch (error) {
     console.error('Error updating event:', error);
@@ -800,47 +982,52 @@ app.put('/api/events/:id', requireAdminAuth, async (req, res) => {
   }
 });
 
-// 3b. POST /api/events - Create new event
+// 3b. POST /api/events - Create new event & auto-generate dedicated CSV + Excel sheets
 app.post('/api/events', requireAdminAuth, async (req, res) => {
   try {
+    const rawName = String(req.body?.name || '').trim();
+    if (!rawName) {
+      return res.status(400).json({ success: false, message: 'Event name is required' });
+    }
+
     const events = await readData(EVENTS_FILE, []);
-    const paymentConfig = await readData(PAYMENT_CONFIG_FILE, DEFAULT_PAYMENT_CONFIG);
-    const fallbackFee = Number(paymentConfig.feePerMember) || FEE_PER_MEMBER;
-    const rawFee = req.body.registrationFee;
-    const normalizedFee =
-      rawFee !== undefined && rawFee !== '' && !Number.isNaN(Number(rawFee))
-        ? Math.max(0, Number(rawFee))
-        : fallbackFee;
     const nextNumber = events.length > 0 ? Math.max(...events.map((e) => Number(e.eventNumber) || 0)) + 1 : 1;
     const newEvent = {
       id: `event-${Date.now()}`,
       eventNumber: nextNumber,
-      name: req.body.name || `Event ${nextNumber}`,
-      category: req.body.category || 'General',
-      tagline: req.body.tagline || '',
-      description: req.body.description || '',
-      date: req.body.date || 'March 2027',
-      time: req.body.time || '10:00 AM',
-      venue: req.body.venue || 'KASC Campus, Coimbatore',
-      teamType: req.body.teamType || 'Individual',
-      maxSeats: Number(req.body.maxSeats) || 50,
-      registrationFee: normalizedFee,
-      feeType: req.body.feeType === 'flat' ? 'flat' : 'per_member',
-      prizePool: req.body.prizePool || 'Trophies + Certificates',
-      rules: Array.isArray(req.body.rules) ? req.body.rules : [],
-      coordinatorName: req.body.coordinatorName || '',
-      coordinatorContact: req.body.coordinatorContact || '',
+      name: rawName,
+      category: String(req.body?.category || '').trim() || 'General',
+      tagline: String(req.body?.tagline || '').trim(),
+      description: String(req.body?.description || '').trim(),
+      date: String(req.body?.date || '').trim() || 'March 2027',
+      time: String(req.body?.time || '').trim() || '10:00 AM',
+      venue: String(req.body?.venue || '').trim() || 'KASC Campus, Coimbatore',
+      teamType: String(req.body?.teamType || '').trim() || 'Individual',
+      maxSeats: Math.min(5000, Math.max(1, Math.round(Number(req.body?.maxSeats) || 50))),
+      prizePool: String(req.body?.prizePool || '').trim() || 'Trophies + Certificates',
+      rules: Array.isArray(req.body?.rules)
+        ? req.body.rules.map((r) => String(r || '').trim()).filter(Boolean)
+        : [],
+      coordinatorName: String(req.body?.coordinatorName || '').trim(),
+      coordinatorContact: String(req.body?.coordinatorContact || '').trim(),
     };
     events.push(newEvent);
     await writeData(EVENTS_FILE, events);
-    res.status(201).json({ success: true, message: 'Event added successfully', event: newEvent });
+    const synced = await syncEventExportFiles(newEvent.id);
+
+    res.status(201).json({
+      success: true,
+      message: `Event "${newEvent.name}" created with tailored CSV & Excel sheets.`,
+      event: newEvent,
+      exportSheet: synced?.exportSheet || null,
+    });
   } catch (error) {
     console.error('Error adding event:', error);
     res.status(500).json({ success: false, message: 'Failed to add event' });
   }
 });
 
-// 3c. DELETE /api/events/:id - Delete event
+// 3c. DELETE /api/events/:id - Delete unnecessary event, unlink from registrations, and remove export files
 app.delete('/api/events/:id', requireAdminAuth, async (req, res) => {
   try {
     const events = await readData(EVENTS_FILE, []);
@@ -850,10 +1037,125 @@ app.delete('/api/events/:id', requireAdminAuth, async (req, res) => {
     }
     const removed = events.splice(index, 1)[0];
     await writeData(EVENTS_FILE, events);
-    res.json({ success: true, message: `Event "${removed.name}" deleted successfully` });
+
+    // Clean deleted event ID from registration records so counts never drift
+    const registrations = await readData(REGISTRATIONS_FILE, []);
+    let affectedRegistrations = 0;
+    const cleanedRegistrations = registrations.map((r) => {
+      if (!Array.isArray(r.events) || !r.events.includes(removed.id)) return r;
+      affectedRegistrations += 1;
+      return { ...r, events: r.events.filter((id) => id !== removed.id) };
+    });
+    if (affectedRegistrations > 0) {
+      await writeData(REGISTRATIONS_FILE, cleanedRegistrations);
+    }
+
+    await removeEventExportFiles(removed.id);
+
+    res.json({
+      success: true,
+      message:
+        affectedRegistrations > 0
+          ? `Event "${removed.name}" deleted (${affectedRegistrations} registration${affectedRegistrations === 1 ? '' : 's'} updated).`
+          : `Event "${removed.name}" deleted and its export sheets removed.`,
+      affectedRegistrations,
+      deletedEventId: removed.id,
+    });
   } catch (error) {
     console.error('Error deleting event:', error);
     res.status(500).json({ success: false, message: 'Failed to delete event' });
+  }
+});
+
+// 3d. GET /api/events/:id/export/csv - Download dedicated CSV sheet for a single event
+app.get('/api/events/:id/export/csv', requireAdminAuth, async (req, res) => {
+  try {
+    const synced = await syncEventExportFiles(req.params.id);
+    if (!synced) {
+      return res.status(404).json({ success: false, message: 'Event not found' });
+    }
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${synced.schema.csvFilename}"`);
+    res.send(synced.csvContent);
+  } catch (error) {
+    console.error('Error exporting single event CSV:', error);
+    res.status(500).json({ success: false, message: 'Failed to export event CSV sheet' });
+  }
+});
+
+// 3e. GET /api/events/:id/export/excel - Download dedicated styled Excel (.xls) sheet for a single event
+app.get('/api/events/:id/export/excel', requireAdminAuth, async (req, res) => {
+  try {
+    const synced = await syncEventExportFiles(req.params.id);
+    if (!synced) {
+      return res.status(404).json({ success: false, message: 'Event not found' });
+    }
+    res.setHeader('Content-Type', 'application/vnd.ms-excel; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${synced.schema.excelFilename}"`);
+    res.send(synced.excelContent);
+  } catch (error) {
+    console.error('Error exporting single event Excel:', error);
+    res.status(500).json({ success: false, message: 'Failed to export event Excel sheet' });
+  }
+});
+
+// 3f. GET /api/exports/index - Inventory of auto-generated per-event CSV & Excel files on disk
+app.get('/api/exports/index', requireAdminAuth, async (req, res) => {
+  try {
+    const events = await readData(EVENTS_FILE, []);
+    const registrations = await readData(REGISTRATIONS_FILE, []);
+    const manifest = await readExportsManifest();
+
+    const sheets = await Promise.all(
+      events.map(async (ev) => {
+        const hasCollege = registrations.some(
+          (r) => Array.isArray(r.events) && r.events.includes(ev.id) && String(r.college || '').trim().length > 0
+        );
+        const meta = buildEventExportSheetMeta(ev, manifest[ev.id] || null, hasCollege);
+        let csvSizeBytes = 0;
+        let excelSizeBytes = 0;
+        let csvExists = false;
+        let excelExists = false;
+
+        try {
+          const st = await fs.stat(path.join(EXPORTS_DIR, path.basename(meta.csvFilename)));
+          csvSizeBytes = st.size;
+          csvExists = true;
+        } catch {
+          csvExists = false;
+        }
+        try {
+          const st = await fs.stat(path.join(EXPORTS_DIR, path.basename(meta.excelFilename)));
+          excelSizeBytes = st.size;
+          excelExists = true;
+        } catch {
+          excelExists = false;
+        }
+
+        return {
+          eventId: ev.id,
+          eventNumber: ev.eventNumber,
+          eventName: ev.name,
+          category: ev.category,
+          description: ev.description || '',
+          teamType: ev.teamType || 'Individual',
+          registeredCount: registrations.filter(
+            (r) => Array.isArray(r.events) && r.events.includes(ev.id)
+          ).length,
+          maxSeats: Number(ev.maxSeats) || 50,
+          ...meta,
+          csvExists,
+          excelExists,
+          csvSizeBytes,
+          excelSizeBytes,
+        };
+      })
+    );
+
+    res.json({ success: true, sheets });
+  } catch (error) {
+    console.error('Error listing export sheets:', error);
+    res.status(500).json({ success: false, message: 'Failed to list per-event export sheets' });
   }
 });
 
@@ -872,8 +1174,6 @@ app.post('/api/register', async (req, res) => {
       events: selectedEventIds,
       teamName,
       teamMembers,
-      transactionId,
-      paymentScreenshot,
       acceptedRules,
     } = req.body;
 
@@ -898,9 +1198,6 @@ app.post('/api/register', async (req, res) => {
     if (!department || !department.trim()) {
       return res.status(400).json({ success: false, message: 'Department is required' });
     }
-    if (!college || !college.trim()) {
-      return res.status(400).json({ success: false, message: 'College/University name is required' });
-    }
     if (!Array.isArray(selectedEventIds) || selectedEventIds.length === 0) {
       return res.status(400).json({ success: false, message: 'Please select at least one event' });
     }
@@ -910,8 +1207,6 @@ app.post('/api/register', async (req, res) => {
 
     const events = await readData(EVENTS_FILE, []);
     const registrations = await readData(REGISTRATIONS_FILE, []);
-    const paymentConfig = await readData(PAYMENT_CONFIG_FILE, DEFAULT_PAYMENT_CONFIG);
-    const fallbackFee = Number(paymentConfig.feePerMember) || FEE_PER_MEMBER;
 
     // Validate event IDs
     const validEvents = events.filter((e) => selectedEventIds.includes(e.id));
@@ -965,52 +1260,6 @@ app.post('/api/register', async (req, res) => {
       ? teamMembers.split(',').map((m) => m.trim()).filter(Boolean)
       : [];
 
-    const memberCount = 1 + normalizedTeamMembers.length;
-    const paymentAmount = computeRegistrationPaymentAmount(validEvents, memberCount, fallbackFee);
-
-    let paymentScreenshotUrl = '';
-    let ocrVerified = false;
-    let ocrVerifiedAt = null;
-    let finalTxnId = '';
-    let paymentStatus = 'Free / Exempt';
-
-    if (paymentAmount > 0) {
-      const cleanTxn = normalizeAlnum(transactionId);
-      if (!cleanTxn || cleanTxn.length < 6) {
-        return res.status(400).json({
-          success: false,
-          message: 'Transaction ID / UTR number must be at least 6 alphanumeric characters',
-        });
-      }
-      if (!paymentScreenshot) {
-        return res.status(400).json({ success: false, message: 'Payment screenshot upload is required' });
-      }
-
-      let parsedImage;
-      try {
-        parsedImage = parseImageDataUrl(paymentScreenshot, 'Payment screenshot');
-      } catch (imgErr) {
-        return res.status(400).json({ success: false, message: imgErr.message });
-      }
-
-      // Verify Transaction ID / UTR matches the uploaded payment screenshot
-      const ocrResult = await verifyTransactionIdInScreenshot(parsedImage.buffer, transactionId);
-      if (!ocrResult.matched) {
-        return res.status(400).json({
-          success: false,
-          message: ocrResult.hasReadableText
-            ? `Transaction ID / UTR (${transactionId.trim()}) does not match the uploaded payment screenshot. Please check your UTR number and upload a clear screenshot.`
-            : 'Could not read the Transaction ID / UTR from the uploaded payment screenshot. Please upload a clearer, uncropped screenshot showing the Transaction ID.',
-        });
-      }
-
-      paymentScreenshotUrl = await writeUploadBuffer(parsedImage.buffer, parsedImage.ext, 'pay');
-      ocrVerified = true;
-      ocrVerifiedAt = new Date().toISOString();
-      finalTxnId = transactionId.trim();
-      paymentStatus = 'Pending Verification';
-    }
-
     // Create registration record
     const newRegistration = {
       id: `reg-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
@@ -1019,20 +1268,13 @@ app.post('/api/register', async (req, res) => {
       gender: normalizedGender,
       email: normalizedEmail,
       phone: phone.trim(),
-      college: college.trim(),
+      college: typeof college === 'string' ? college.trim() : '',
       studyLevel: inferStudyLevel(yearOrRole, studyLevel),
       yearOrRole: yearOrRole.trim(),
       department: department.trim(),
       events: selectedEventIds,
       teamName: (teamName || '').trim(),
       teamMembers: normalizedTeamMembers,
-      feePerMember: fallbackFee,
-      paymentAmount,
-      transactionId: finalTxnId,
-      paymentScreenshotUrl,
-      ocrVerified,
-      ...(ocrVerifiedAt ? { ocrVerifiedAt } : {}),
-      paymentStatus,
       acceptedRules: true,
       registeredAt: new Date().toISOString(),
       status: 'Confirmed',
@@ -1040,6 +1282,11 @@ app.post('/api/register', async (req, res) => {
 
     registrations.unshift(newRegistration);
     await writeData(REGISTRATIONS_FILE, registrations);
+
+    // Refresh per-event CSV & Excel files for each registered event
+    for (const evId of new Set(selectedEventIds)) {
+      await syncEventExportFiles(evId);
+    }
 
     res.status(201).json({
       success: true,
@@ -1091,8 +1338,6 @@ app.get('/api/registrations', requireAdminAuth, async (req, res) => {
           (r.yearOrRole || '').toLowerCase().includes(q) ||
           (r.gender || '').toLowerCase().includes(q) ||
           (r.ticketId || '').toLowerCase().includes(q) ||
-          (r.transactionId || '').toLowerCase().includes(q) ||
-          resolvePaymentStatus(r).toLowerCase().includes(q) ||
           (r.teamName && r.teamName.toLowerCase().includes(q)) ||
           (Array.isArray(r.teamMembers) && r.teamMembers.some((m) => m.toLowerCase().includes(q)))
       );
@@ -1102,7 +1347,6 @@ app.get('/api/registrations', requireAdminAuth, async (req, res) => {
     const enriched = filtered.map((r) => ({
       ...r,
       studyLevel: inferStudyLevel(r.yearOrRole, r.studyLevel),
-      paymentStatus: resolvePaymentStatus(r),
       eventDetails: (r.events || []).map((id) => eventsMap[id]).filter(Boolean),
     }));
 
@@ -1114,42 +1358,6 @@ app.get('/api/registrations', requireAdminAuth, async (req, res) => {
   } catch (error) {
     console.error('Error fetching registrations:', error);
     res.status(500).json({ success: false, message: 'Failed to fetch registrations' });
-  }
-});
-
-// 5b. PATCH /api/registrations/:id/payment - Admin verify/reject payment status
-app.patch('/api/registrations/:id/payment', requireAdminAuth, async (req, res) => {
-  try {
-    const allowedStatuses = ['Pending Verification', 'Verified', 'Rejected'];
-    const { paymentStatus } = req.body;
-    if (!allowedStatuses.includes(paymentStatus)) {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid payment status. Expected Verified, Pending Verification, or Rejected.',
-      });
-    }
-
-    const registrations = await readData(REGISTRATIONS_FILE, []);
-    const index = registrations.findIndex((r) => r.id === req.params.id);
-    if (index === -1) {
-      return res.status(404).json({ success: false, message: 'Registration record not found' });
-    }
-
-    registrations[index] = {
-      ...registrations[index],
-      paymentStatus,
-      paymentUpdatedAt: new Date().toISOString(),
-    };
-    await writeData(REGISTRATIONS_FILE, registrations);
-
-    res.json({
-      success: true,
-      message: `Payment marked as ${paymentStatus}`,
-      registration: registrations[index],
-    });
-  } catch (error) {
-    console.error('Error updating payment status:', error);
-    res.status(500).json({ success: false, message: 'Failed to update payment status' });
   }
 });
 
@@ -1166,9 +1374,9 @@ app.delete('/api/registrations/:id', requireAdminAuth, async (req, res) => {
     const removed = registrations.splice(index, 1)[0];
     await writeData(REGISTRATIONS_FILE, registrations);
 
-    if (removed.paymentScreenshotUrl && removed.paymentScreenshotUrl.startsWith('/api/uploads/')) {
-      const file = path.basename(removed.paymentScreenshotUrl);
-      await fs.unlink(path.join(UPLOADS_DIR, file)).catch(() => {});
+    // Refresh per-event CSV & Excel files for affected events
+    for (const evId of new Set(Array.isArray(removed.events) ? removed.events : [])) {
+      await syncEventExportFiles(evId);
     }
 
     res.json({
@@ -1189,21 +1397,9 @@ app.get('/api/stats', requireAdminAuth, async (req, res) => {
 
     // Total participants (unique emails)
     const uniqueEmails = new Set(registrations.map((r) => r.email.toLowerCase()));
-    const uniqueColleges = new Set(registrations.map((r) => r.college.trim().toLowerCase()));
-
-    let verifiedPayments = 0;
-    let pendingPayments = 0;
-    let verifiedAmount = 0;
-    for (const reg of registrations) {
-      const ps = resolvePaymentStatus(reg);
-      const amt = Number(reg.paymentAmount) || 0;
-      if (ps === 'Verified') {
-        verifiedPayments += 1;
-        verifiedAmount += amt;
-      } else if (ps === 'Pending Verification') {
-        pendingPayments += 1;
-      }
-    }
+    const uniqueColleges = new Set(
+      registrations.map((r) => (r.college || '').trim().toLowerCase()).filter(Boolean)
+    );
 
     // Event counts
     const eventCounts = {};
@@ -1262,9 +1458,6 @@ app.get('/api/stats', requireAdminAuth, async (req, res) => {
         totalRegistrations: registrations.length,
         uniqueParticipants: uniqueEmails.size,
         uniqueColleges: uniqueColleges.size,
-        verifiedPayments,
-        pendingPayments,
-        verifiedAmount,
         totalEvents: events.length,
         totalCapacity,
         totalSeatsFilled,
@@ -1289,7 +1482,7 @@ app.get('/api/export', requireAdminAuth, async (req, res) => {
     const lines = [];
 
     // 1. Report Title Banner
-    lines.push(csvRow(["═══ MIDAS TOUCH '27 — OFFICIAL DELEGATE REGISTRATION & PAYMENT REPORT ═══"]));
+    lines.push(csvRow(["═══ MIDAS TOUCH '27 — OFFICIAL DELEGATE REGISTRATION REPORT ═══"]));
     lines.push(csvRow(['Kongunadu Arts and Science College (Autonomous), Coimbatore – 641 029, Tamil Nadu, India']));
     lines.push(
       csvRow([
@@ -1305,8 +1498,8 @@ app.get('/api/export', requireAdminAuth, async (req, res) => {
     );
     lines.push('');
 
-    // 2. Executive & Payment Summary Block
-    lines.push(csvRow(['── EXECUTIVE & PAYMENT SUMMARY ──']));
+    // 2. Executive Summary Block
+    lines.push(csvRow(['── EXECUTIVE SUMMARY ──']));
     lines.push(
       csvRow([
         'Total Registrations',
@@ -1316,11 +1509,6 @@ app.get('/api/export', requireAdminAuth, async (req, res) => {
         'Female (F)',
         'UG Delegates',
         'PG Delegates',
-        'Verified Payments',
-        'Pending Verification',
-        'Rejected',
-        'Verified Fees (INR)',
-        'Total Fee Value (INR)',
       ])
     );
     lines.push(
@@ -1332,11 +1520,6 @@ app.get('/api/export', requireAdminAuth, async (req, res) => {
         summary.femaleCount,
         summary.ugCount,
         summary.pgCount,
-        summary.verifiedPayments,
-        summary.pendingPayments,
-        summary.rejectedPayments,
-        `₹${summary.verifiedFees}`,
-        `₹${summary.totalExpectedFees}`,
       ])
     );
     lines.push('');
@@ -1380,8 +1563,8 @@ app.get('/api/export', requireAdminAuth, async (req, res) => {
       lines.push('');
     }
 
-    // 4. Main Delegate & Payment Roster Table
-    lines.push(csvRow(['── REGISTERED DELEGATES & PAYMENT ROSTER ──']));
+    // 4. Main Delegate Roster Table
+    lines.push(csvRow(['── REGISTERED DELEGATES ROSTER ──']));
     lines.push(
       csvRow([
         'S.No',
@@ -1400,11 +1583,6 @@ app.get('/api/export', requireAdminAuth, async (req, res) => {
         'Team Name',
         'Teammate Names',
         'Total Team Size',
-        'Fee Amount (INR)',
-        'Transaction ID / UTR',
-        'Screenshot UTR Check',
-        'Payment Status',
-        'Payment Screenshot',
         'Registration Date',
         'Registration Time',
         'Registration Status',
@@ -1433,11 +1611,6 @@ app.get('/api/export', requireAdminAuth, async (req, res) => {
             r.teamName,
             r.teammates,
             r.teamSize,
-            r.feeDisplay,
-            r.transactionId,
-            r.ocrStatus,
-            r.paymentStatus,
-            r.screenshotStatus,
             r.regDate,
             r.regTime,
             r.status,
@@ -1467,13 +1640,6 @@ app.get('/api/export/excel', requireAdminAuth, async (req, res) => {
     const dataset = await buildExportDataset(req.query);
     const { rows, eventSummary, filterScopeLabel, filenameSlug, isoDate, generatedDateStr, generatedTimeStr, summary } = dataset;
 
-    const paymentBadgeStyle = (status) => {
-      if (status === 'Verified') return 'background:#DCFCE7;color:#166534;font-weight:700;';
-      if (status === 'Pending Verification') return 'background:#FEF3C7;color:#92400E;font-weight:700;';
-      if (status === 'Rejected') return 'background:#FEE2E2;color:#991B1B;font-weight:700;';
-      return 'background:#F3F4F6;color:#4B5563;font-weight:600;';
-    };
-
     const html = `<!DOCTYPE html>
 <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">
 <head>
@@ -1490,18 +1656,17 @@ app.get('/api/export/excel', requireAdminAuth, async (req, res) => {
     .row-even { background: #FFFFFF; }
     .row-odd { background: #FAF4E6; }
     .num { text-align: center; }
-    .money { text-align: right; font-weight: 700; color: #7A1620; }
     .text-cell { mso-number-format: "\\@"; }
   </style>
 </head>
 <body>
   <table>
-    <tr><td colspan="24" class="banner">MIDAS TOUCH '27 — OFFICIAL DELEGATE REGISTRATION &amp; PAYMENT REPORT</td></tr>
-    <tr><td colspan="24" class="subbanner">Kongunadu Arts and Science College (Autonomous), Coimbatore – 641 029 &nbsp;|&nbsp; Generated: ${escapeHtml(generatedDateStr)} ${escapeHtml(generatedTimeStr)} &nbsp;|&nbsp; Scope: ${escapeHtml(filterScopeLabel)}</td></tr>
+    <tr><td colspan="19" class="banner">MIDAS TOUCH '27 — OFFICIAL DELEGATE REGISTRATION REPORT</td></tr>
+    <tr><td colspan="19" class="subbanner">Kongunadu Arts and Science College (Autonomous), Coimbatore – 641 029 &nbsp;|&nbsp; Generated: ${escapeHtml(generatedDateStr)} ${escapeHtml(generatedTimeStr)} &nbsp;|&nbsp; Scope: ${escapeHtml(filterScopeLabel)}</td></tr>
   </table>
 
   <table>
-    <tr><td colspan="12" class="section-title">EXECUTIVE &amp; PAYMENT SUMMARY</td></tr>
+    <tr><td colspan="7" class="section-title">EXECUTIVE SUMMARY</td></tr>
     <tr>
       <th class="th-gold">Total Registrations</th>
       <th class="th-gold">Total Participants</th>
@@ -1510,11 +1675,6 @@ app.get('/api/export/excel', requireAdminAuth, async (req, res) => {
       <th class="th-gold">Female (F)</th>
       <th class="th-gold">UG Delegates</th>
       <th class="th-gold">PG Delegates</th>
-      <th class="th-gold">Verified Payments</th>
-      <th class="th-gold">Pending Verification</th>
-      <th class="th-gold">Rejected</th>
-      <th class="th-gold">Verified Fees</th>
-      <th class="th-gold">Total Fee Value</th>
     </tr>
     <tr class="row-odd">
       <td class="num"><b>${summary.totalRegistrations}</b></td>
@@ -1524,11 +1684,6 @@ app.get('/api/export/excel', requireAdminAuth, async (req, res) => {
       <td class="num">${summary.femaleCount}</td>
       <td class="num">${summary.ugCount}</td>
       <td class="num">${summary.pgCount}</td>
-      <td class="num" style="color:#166534;font-weight:700;">${summary.verifiedPayments}</td>
-      <td class="num" style="color:#92400E;font-weight:700;">${summary.pendingPayments}</td>
-      <td class="num" style="color:#991B1B;font-weight:700;">${summary.rejectedPayments}</td>
-      <td class="money">₹${summary.verifiedFees}</td>
-      <td class="money">₹${summary.totalExpectedFees}</td>
     </tr>
   </table>
 
@@ -1563,7 +1718,7 @@ app.get('/api/export/excel', requireAdminAuth, async (req, res) => {
   </table>` : ''}
 
   <table>
-    <tr><td colspan="24" class="section-title">REGISTERED DELEGATES &amp; PAYMENT ROSTER (${rows.length})</td></tr>
+    <tr><td colspan="19" class="section-title">REGISTERED DELEGATES ROSTER (${rows.length})</td></tr>
     <tr>
       <th class="th-crimson">S.No</th>
       <th class="th-crimson">Pass ID</th>
@@ -1581,17 +1736,12 @@ app.get('/api/export/excel', requireAdminAuth, async (req, res) => {
       <th class="th-crimson">Team Name</th>
       <th class="th-crimson">Teammate Names</th>
       <th class="th-crimson">Team Size</th>
-      <th class="th-crimson">Fee Amount</th>
-      <th class="th-crimson">Transaction ID / UTR</th>
-      <th class="th-crimson">Screenshot UTR Check</th>
-      <th class="th-crimson">Payment Status</th>
-      <th class="th-crimson">Payment Screenshot</th>
       <th class="th-crimson">Reg. Date</th>
       <th class="th-crimson">Reg. Time</th>
       <th class="th-crimson">Reg. Status</th>
     </tr>
     ${rows.length === 0
-      ? `<tr><td colspan="24" class="num">No registrations found for the selected filter.</td></tr>`
+      ? `<tr><td colspan="19" class="num">No registrations found for the selected filter.</td></tr>`
       : rows.map((r, i) => `<tr class="${i % 2 === 0 ? 'row-even' : 'row-odd'}">
           <td class="num">${r.sNo}</td>
           <td class="text-cell"><b>${escapeHtml(r.ticketId)}</b></td>
@@ -1609,11 +1759,6 @@ app.get('/api/export/excel', requireAdminAuth, async (req, res) => {
           <td>${escapeHtml(r.teamName)}</td>
           <td>${escapeHtml(r.teammates)}</td>
           <td class="num">${r.teamSize}</td>
-          <td class="money">${escapeHtml(r.feeDisplay)}</td>
-          <td class="text-cell">${escapeHtml(r.transactionId)}</td>
-          <td class="num">${escapeHtml(r.ocrStatus)}</td>
-          <td class="num" style="${paymentBadgeStyle(r.paymentStatus)}">${escapeHtml(r.paymentStatus)}</td>
-          <td class="num">${escapeHtml(r.screenshotStatus)}</td>
           <td>${escapeHtml(r.regDate)}</td>
           <td>${escapeHtml(r.regTime)}</td>
           <td class="num">${escapeHtml(r.status)}</td>
@@ -1646,7 +1791,8 @@ app.get('*', (req, res, next) => {
   });
 });
 
-app.listen(PORT, () => {
+app.listen(PORT, async () => {
+  await syncAllEventExportFiles();
   console.log(`✨ Midas Touch Server listening on http://localhost:${PORT}`);
 });
 

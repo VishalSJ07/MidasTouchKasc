@@ -1,0 +1,1107 @@
+use crate::api::fetch_text;
+use crate::components::admin_dashboard::AdminDashboard;
+use crate::components::delegate_pass_modal::DelegatePassModal;
+use crate::components::desktop_dock::DesktopDock;
+use crate::components::event_card::EventCard;
+use crate::components::event_details_modal::EventDetailsModal;
+use crate::components::footer::Footer;
+use crate::components::gallery_section::GallerySection;
+use crate::components::hero::Hero;
+use crate::components::institutional_header::InstitutionalHeader;
+use crate::components::navbar::Navbar;
+use crate::components::registration_form::RegistrationForm;
+use crate::icons::{
+    IconArrowRight, IconCalendar, IconCamera, IconExternalLink, IconFeather, IconHome,
+    IconKeyRound, IconPhone, IconScale, IconSettings, IconTrophy, IconUserCheck, IconX,
+};
+use crate::models::{fallback_events, EventRecord, EventsResponse, PassModalData};
+use leptos::prelude::*;
+use leptos::task::spawn_local;
+use std::time::Duration;
+use wasm_bindgen::closure::Closure;
+use wasm_bindgen::JsCast;
+
+fn is_valid_page(s: &str) -> bool {
+    matches!(
+        s,
+        "home" | "events" | "about" | "gallery" | "contact" | "register" | "admin"
+    )
+}
+
+fn page_title(page: &str) -> &'static str {
+    match page {
+        "events" => "Events — Midas Touch '27",
+        "about" => "About & Schedule — Midas Touch '27",
+        "gallery" => "Gallery — Midas Touch '27",
+        "contact" => "Contact — Midas Touch '27",
+        "register" => "Register — Midas Touch '27",
+        "admin" => "Admin — Midas Touch '27",
+        _ => "Midas Touch '27 — National Inter-Collegiate Conclave | Kongunadu Arts and Science College",
+    }
+}
+
+fn parse_route() -> String {
+    let Some(win) = web_sys::window() else {
+        return "home".to_string();
+    };
+    let loc = win.location();
+    let hash = loc.hash().unwrap_or_default();
+    let trimmed = hash.trim().trim_start_matches('#').trim_start_matches('/').to_lowercase();
+    if !trimmed.is_empty() {
+        let key = trimmed.split(['/', '?']).next().unwrap_or("");
+        if is_valid_page(key) {
+            return key.to_string();
+        }
+    }
+    let path = loc.pathname().unwrap_or_default();
+    let seg = path
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or("")
+        .to_lowercase();
+    if is_valid_page(&seg) {
+        return seg;
+    }
+    "home".to_string()
+}
+
+fn scroll_to_top_instant() {
+    if let Some(win) = web_sys::window() {
+        win.scroll_to_with_x_and_y(0.0, 0.0);
+    }
+}
+
+#[component]
+fn GoldDiamondDivider(#[prop(optional)] light: bool) -> impl IntoView {
+    let line_cls = if light {
+        "h-px w-20 sm:w-28 bg-[#C9A24A]/65"
+    } else {
+        "h-px w-20 sm:w-28 bg-[#B48A3B]/65"
+    };
+    view! {
+        <div class="mx-auto mt-3 flex items-center justify-center gap-3" aria-hidden="true">
+            <span class=line_cls />
+            <span class="h-2 w-2 rotate-45 bg-[#C9A24A]" />
+            <span class=line_cls />
+        </div>
+    }
+}
+
+#[component]
+fn RomanSeal(numeral: &'static str) -> impl IntoView {
+    let grad_id = format!("seal-{numeral}");
+    let fill_url = format!("url(#{grad_id})");
+    view! {
+        <div class="relative mx-auto flex h-16 w-16 items-center justify-center">
+            <svg viewBox="0 0 72 72" aria-hidden="true" class="h-16 w-16 drop-shadow-[0_4px_8px_rgba(0,0,0,0.45)]">
+                <defs>
+                    <radialGradient id=grad_id cx="38%" cy="35%" r="65%">
+                        <stop offset="0%" stop-color="#A6222D" />
+                        <stop offset="72%" stop-color="#75131D" />
+                        <stop offset="100%" stop-color="#4A0A10" />
+                    </radialGradient>
+                </defs>
+                <path
+                    d="M36 3 L42 7 L49 5 L52 11 L59 12 L60 19 L66 23 L64 30 L69 36 L64 42 L66 49 L60 53 L59 60 L52 61 L49 67 L42 65 L36 69 L30 65 L23 67 L20 61 L13 60 L12 53 L6 49 L8 42 L3 36 L8 30 L6 23 L12 19 L13 12 L20 11 L23 5 L30 7 Z"
+                    fill=fill_url
+                    stroke="#46090F"
+                    stroke-width="1.2"
+                />
+                <circle cx="36" cy="36" r="22" fill="none" stroke="#D5AE58" stroke-width="1.2" opacity="0.85" />
+            </svg>
+            <span class="font-royal-serif absolute text-[22px] font-bold text-[#F5E3B3]">
+                {numeral}
+            </span>
+        </div>
+    }
+}
+
+#[component]
+pub fn App() -> impl IntoView {
+    let current_page = RwSignal::new(parse_route());
+    let events = RwSignal::new(Vec::<EventRecord>::new());
+    let loading_events = RwSignal::new(true);
+    let selected_category = RwSignal::new("all".to_string());
+    let active_details_event = RwSignal::new(Option::<EventRecord>::None);
+    let preselected_event_id = RwSignal::new(Option::<String>::None);
+    let new_pass_data = RwSignal::new(Option::<PassModalData>::None);
+    let mobile_menu_open = RwSignal::new(false);
+    let mobile_menu_locked = RwSignal::new(false);
+    let saved_scroll_y = RwSignal::new(0.0_f64);
+    let close_gen = RwSignal::new(0u32);
+
+    let open_mobile_menu = move || {
+        close_gen.update(|g| *g += 1);
+        let y = web_sys::window()
+            .and_then(|w| w.scroll_y().ok())
+            .unwrap_or(0.0);
+        saved_scroll_y.set(y);
+        mobile_menu_locked.set(true);
+        let cb1 = Closure::once_into_js(move || {
+            let cb2 = Closure::once_into_js(move || {
+                mobile_menu_open.set(true);
+            });
+            if let Some(win) = web_sys::window() {
+                let _ = win.request_animation_frame(cb2.unchecked_ref());
+            }
+        });
+        if let Some(win) = web_sys::window() {
+            let _ = win.request_animation_frame(cb1.unchecked_ref());
+        }
+    };
+
+    let close_mobile_menu = move |reset_scroll: bool| {
+        if reset_scroll {
+            saved_scroll_y.set(0.0);
+        }
+        mobile_menu_open.set(false);
+        let my_gen = close_gen.get_untracked().wrapping_add(1);
+        close_gen.set(my_gen);
+        set_timeout(
+            move || {
+                if close_gen.get_untracked() == my_gen {
+                    mobile_menu_locked.set(false);
+                    if let Some(win) = web_sys::window() {
+                        let target_y = if reset_scroll { 0.0 } else { saved_scroll_y.get_untracked() };
+                        win.scroll_to_with_x_and_y(0.0, target_y);
+                    }
+                }
+            },
+            Duration::from_millis(420),
+        );
+    };
+
+    let toggle_mobile_menu = Callback::new(move |_: ()| {
+        if mobile_menu_open.get_untracked() {
+            close_mobile_menu(false);
+        } else {
+            open_mobile_menu();
+        }
+    });
+
+    // Close mobile push drawer on Escape or resize to desktop (>= 768px)
+    Effect::new(move |_| {
+        if !mobile_menu_open.get() {
+            return;
+        }
+        let key_cb = Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |e: web_sys::KeyboardEvent| {
+            if e.key() == "Escape" {
+                close_mobile_menu(false);
+            }
+        });
+        let resize_cb = Closure::<dyn FnMut()>::new(move || {
+            if let Some(win) = web_sys::window() {
+                let is_desktop = win
+                    .match_media("(min-width: 768px)")
+                    .ok()
+                    .flatten()
+                    .map(|m| m.matches())
+                    .unwrap_or(false);
+                if is_desktop {
+                    close_gen.update(|g| *g += 1);
+                    mobile_menu_open.set(false);
+                    mobile_menu_locked.set(false);
+                }
+            }
+        });
+        if let Some(win) = web_sys::window() {
+            let _ = win.add_event_listener_with_callback("keydown", key_cb.as_ref().unchecked_ref());
+            let _ = win.add_event_listener_with_callback("resize", resize_cb.as_ref().unchecked_ref());
+            let kjs = key_cb.into_js_value();
+            let rjs = resize_cb.into_js_value();
+            on_cleanup(move || {
+                if let Some(w) = web_sys::window() {
+                    let _ = w.remove_event_listener_with_callback("keydown", kjs.unchecked_ref());
+                    let _ = w.remove_event_listener_with_callback("resize", rjs.unchecked_ref());
+                }
+            });
+        }
+    });
+
+    let load_events = move || {
+        loading_events.set(true);
+        spawn_local(async move {
+            let res = fetch_text("/api/events", "GET", None, None, false).await;
+            match res {
+                Ok(r) if r.ok && r.content_type.contains("application/json") => {
+                    if let Ok(data) = serde_json::from_str::<EventsResponse>(&r.body) {
+                        if data.success {
+                            events.set(data.events);
+                        }
+                    }
+                }
+                _ => {
+                    events.update(|prev| {
+                        if prev.is_empty() {
+                            *prev = fallback_events();
+                        }
+                    });
+                }
+            }
+            loading_events.set(false);
+        });
+    };
+
+    // Dismiss initial HTML preloader once the app has mounted and painted its first frame
+    Effect::new(move |_| {
+        let cb = Closure::once_into_js(move || {
+            if let Some(win) = web_sys::window() {
+                if let Ok(val) = js_sys::Reflect::get(&win, &wasm_bindgen::JsValue::from_str("__mtHidePreloader")) {
+                    if let Ok(func) = val.dyn_into::<js_sys::Function>() {
+                        let _ = func.call0(&win);
+                    }
+                }
+            }
+        });
+        if let Some(win) = web_sys::window() {
+            let _ = win.request_animation_frame(cb.unchecked_ref());
+        }
+    });
+
+    // Update document.title when page changes
+    Effect::new(move |_| {
+        let page = current_page.get();
+        if let Some(doc) = web_sys::window().and_then(|w| w.document()) {
+            doc.set_title(page_title(&page));
+        }
+    });
+
+    // Route sync (hashchange + popstate)
+    Effect::new(move |_| {
+        let cb = Closure::<dyn FnMut()>::new(move || {
+            current_page.set(parse_route());
+            scroll_to_top_instant();
+        });
+        if let Some(win) = web_sys::window() {
+            let _ = win.add_event_listener_with_callback("hashchange", cb.as_ref().unchecked_ref());
+            let _ = win.add_event_listener_with_callback("popstate", cb.as_ref().unchecked_ref());
+            let js_cb = cb.into_js_value();
+            on_cleanup(move || {
+                if let Some(w) = web_sys::window() {
+                    let _ = w.remove_event_listener_with_callback("hashchange", js_cb.unchecked_ref());
+                    let _ = w.remove_event_listener_with_callback("popstate", js_cb.unchecked_ref());
+                }
+            });
+        }
+    });
+
+    // Load events initially and poll every 25s
+    Effect::new(move |_| {
+        load_events();
+        if let Ok(handle) = set_interval_with_handle(
+            move || {
+                load_events();
+            },
+            Duration::from_secs(25),
+        ) {
+            on_cleanup(move || handle.clear());
+        }
+    });
+
+    let navigate_to_page = move |page: &'static str| {
+        if let Some(win) = web_sys::window() {
+            let loc = win.location();
+            let path = loc.pathname().unwrap_or_default();
+            let seg = path.trim_end_matches('/').rsplit('/').next().unwrap_or("").to_lowercase();
+            if is_valid_page(&seg) {
+                let prefix_len = path.trim_end_matches('/').len().saturating_sub(seg.len());
+                let base_path = &path[..prefix_len];
+                if let Ok(hist) = win.history() {
+                    let target_url = format!("{base_path}#{page}");
+                    let _ = hist.push_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&target_url));
+                }
+            } else {
+                let _ = loc.set_hash(&format!("#{page}"));
+            }
+        }
+        current_page.set(page.to_string());
+        scroll_to_top_instant();
+    };
+
+    let navigate_to_site = Callback::new(move |_: ()| {
+        navigate_to_page("home");
+    });
+
+    let go_to_register = Callback::new(move |_: ()| {
+        navigate_to_page("register");
+    });
+
+    let select_event_for_reg = Callback::new(move |event_id: String| {
+        active_details_event.set(None);
+        preselected_event_id.set(Some(event_id));
+        navigate_to_page("register");
+    });
+
+    let filtered_events = Memo::new(move |_| {
+        let sel = selected_category.get();
+        events
+            .get()
+            .into_iter()
+            .filter(|ev| {
+                if sel == "all" {
+                    return true;
+                }
+                let cat = ev.category.to_lowercase();
+                match sel.as_str() {
+                    "tech" => cat.contains("coding") || cat.contains("hack") || cat.contains("tech"),
+                    "business" => cat.contains("business") || cat.contains("pitch"),
+                    "creative" => cat.contains("design") || cat.contains("debate") || cat.contains("literary"),
+                    "gaming" => cat.contains("gaming") || cat.contains("mystery") || cat.contains("scavenger"),
+                    _ => true,
+                }
+            })
+            .collect::<Vec<_>>()
+    });
+
+    let banners: &[(&str, &str, bool)] = &[
+        ("tech", "Tech and hackathon", true),
+        ("business", "Business and pitch", false),
+        ("creative", "Design and debate", true),
+        ("gaming", "Gaming and mystery", false),
+    ];
+
+    let schedule_days: &[(&str, &str, &str, &str, &str)] = &[
+        ("I", "Day 1", "Opening and preliminary rounds", "Grand inauguration and preliminary rounds.", "Main Auditorium"),
+        ("II", "Day 2", "Main events", "Full-day inter-collegiate competitions and project showcases.", "Central Quad"),
+        ("III", "Day 3", "Finals and valediction", "Final rounds and Rolling Championship Trophy presentation.", "Awards gala"),
+    ];
+
+    let active_page_sig: Signal<String> = current_page.read_only().into();
+    let mobile_menu_sig: Signal<bool> = mobile_menu_open.read_only().into();
+
+    let render_home = move || {
+        view! {
+            <Hero on_register_click=go_to_register />
+
+            <section class="bg-parchment-textured flex-1 py-12 text-[#241914] sm:py-16">
+                <div class="site-container">
+                    <div class="mx-auto max-w-2xl text-center">
+                        <h2 class="font-blackletter text-[34px] leading-tight text-[#7A1620] sm:text-[42px]">
+                            "Explore the Conclave"
+                        </h2>
+                        <GoldDiamondDivider />
+                    </div>
+
+                    <div class="mt-9 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+                        <a
+                            href="#events"
+                            class="ui-transition group rounded-[8px] border border-[#B5A074] bg-[#F1E6CE] p-1.5 shadow-xs hover:-translate-y-1 hover:border-[#7A1620] hover:shadow-md"
+                        >
+                            <div class="flex h-full flex-col justify-between rounded-[6px] border border-[#D4C39D] bg-[#FAF4E6] p-5">
+                                <div>
+                                    <span class="flex h-11 w-11 items-center justify-center rounded-full border border-[#C9A24A] bg-[#7A1620] text-[#F5E3B3]">
+                                        <IconTrophy class="h-5 w-5" />
+                                    </span>
+                                    <h3 class="font-royal-serif mt-4 text-[22px] font-bold text-[#241914] group-hover:text-[#7A1620]">"Events"</h3>
+                                    <p class="mt-1.5 text-[14.5px] leading-relaxed text-[#5C4B3B]">
+                                        {move || {
+                                            let n = events.get().len();
+                                            if n > 0 {
+                                                format!("Explore {n} competition{}, categories, rules, and venues.", if n == 1 { "" } else { "s" })
+                                            } else {
+                                                "Browse categories, rules, and event venues.".to_string()
+                                            }
+                                        }}
+                                    </p>
+                                </div>
+                                <span class="mt-4 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#7A1620]">
+                                    <span>"Open page"</span>
+                                    <IconArrowRight class="h-4 w-4 transition-transform group-hover:translate-x-1" />
+                                </span>
+                            </div>
+                        </a>
+
+                        <a
+                            href="#about"
+                            class="ui-transition group rounded-[8px] border border-[#B5A074] bg-[#F1E6CE] p-1.5 shadow-xs hover:-translate-y-1 hover:border-[#7A1620] hover:shadow-md"
+                        >
+                            <div class="flex h-full flex-col justify-between rounded-[6px] border border-[#D4C39D] bg-[#FAF4E6] p-5">
+                                <div>
+                                    <span class="flex h-11 w-11 items-center justify-center rounded-full border border-[#C9A24A] bg-[#7A1620] text-[#F5E3B3]">
+                                        <IconCalendar class="h-5 w-5" />
+                                    </span>
+                                    <h3 class="font-royal-serif mt-4 text-[22px] font-bold text-[#241914] group-hover:text-[#7A1620]">"About & Schedule"</h3>
+                                    <p class="mt-1.5 text-[14.5px] leading-relaxed text-[#5C4B3B]">
+                                        "Learn about KASC and the three-day conclave schedule."
+                                    </p>
+                                </div>
+                                <span class="mt-4 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#7A1620]">
+                                    <span>"Open page"</span>
+                                    <IconArrowRight class="h-4 w-4 transition-transform group-hover:translate-x-1" />
+                                </span>
+                            </div>
+                        </a>
+
+                        <a
+                            href="#gallery"
+                            class="ui-transition group rounded-[8px] border border-[#B5A074] bg-[#F1E6CE] p-1.5 shadow-xs hover:-translate-y-1 hover:border-[#7A1620] hover:shadow-md"
+                        >
+                            <div class="flex h-full flex-col justify-between rounded-[6px] border border-[#D4C39D] bg-[#FAF4E6] p-5">
+                                <div>
+                                    <span class="flex h-11 w-11 items-center justify-center rounded-full border border-[#C9A24A] bg-[#7A1620] text-[#F5E3B3]">
+                                        <IconCamera class="h-5 w-5" />
+                                    </span>
+                                    <h3 class="font-royal-serif mt-4 text-[22px] font-bold text-[#241914] group-hover:text-[#7A1620]">"Gallery"</h3>
+                                    <p class="mt-1.5 text-[14.5px] leading-relaxed text-[#5C4B3B]">
+                                        "Stage moments, competitions, and highlights from the conclave."
+                                    </p>
+                                </div>
+                                <span class="mt-4 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#7A1620]">
+                                    <span>"Open page"</span>
+                                    <IconArrowRight class="h-4 w-4 transition-transform group-hover:translate-x-1" />
+                                </span>
+                            </div>
+                        </a>
+
+                        <a
+                            href="#contact"
+                            class="ui-transition group rounded-[8px] border border-[#B5A074] bg-[#F1E6CE] p-1.5 shadow-xs hover:-translate-y-1 hover:border-[#7A1620] hover:shadow-md"
+                        >
+                            <div class="flex h-full flex-col justify-between rounded-[6px] border border-[#D4C39D] bg-[#FAF4E6] p-5">
+                                <div>
+                                    <span class="flex h-11 w-11 items-center justify-center rounded-full border border-[#C9A24A] bg-[#7A1620] text-[#F5E3B3]">
+                                        <IconPhone class="h-5 w-5" />
+                                    </span>
+                                    <h3 class="font-royal-serif mt-4 text-[22px] font-bold text-[#241914] group-hover:text-[#7A1620]">"Contact"</h3>
+                                    <p class="mt-1.5 text-[14.5px] leading-relaxed text-[#5C4B3B]">
+                                        "Reach coordinators, the college office, and view the campus map."
+                                    </p>
+                                </div>
+                                <span class="mt-4 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#7A1620]">
+                                    <span>"Open page"</span>
+                                    <IconArrowRight class="h-4 w-4 transition-transform group-hover:translate-x-1" />
+                                </span>
+                            </div>
+                        </a>
+                    </div>
+
+                    <div class="mt-10 rounded-[10px] border border-[#C9A24A] bg-crimson-damask px-6 py-7 text-center text-[#FAF1DC] shadow-sm sm:flex sm:items-center sm:justify-between sm:px-8 sm:text-left">
+                        <div>
+                            <h3 class="font-royal-serif text-[25px] font-bold text-[#F4E3B4]">
+                                "Ready to claim your delegate pass?"
+                            </h3>
+                            <p class="mt-1 text-[15px] text-[#EDE6D4]">
+                                "Register online in minutes and receive your official Midas Touch '27 pass."
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            on:click=move |_| navigate_to_page("register")
+                            class="ui-transition mt-4 inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-[5px] border border-[#F3D991]/60 bg-[#C9A24A] px-6 text-[15px] font-bold text-[#1C1108] hover:bg-[#DDB963] sm:mt-0 cursor-pointer"
+                        >
+                            <span>"Register now"</span>
+                            <IconArrowRight class="h-4 w-4" />
+                        </button>
+                    </div>
+                </div>
+            </section>
+        }
+    };
+
+    let render_events = move || {
+        view! {
+            <section id="events" class="bg-parchment-textured flex-1 py-12 text-[#241914] sm:py-14 lg:py-20">
+                <div class="site-container">
+                    <div class="mx-auto max-w-2xl text-center">
+                        <h1 class="font-blackletter text-[38px] leading-tight text-[#7A1620] sm:text-[50px]">
+                            "Events"
+                        </h1>
+                        <GoldDiamondDivider />
+                        <p class="font-royal-serif mt-4 text-[18px] font-medium text-[#5C4B3B]">
+                            {move || {
+                                if events.get().is_empty() {
+                                    "The event line-up will be announced soon."
+                                } else {
+                                    "Select a heraldic category banner to filter competitions, or view rules on any event card."
+                                }
+                            }}
+                        </p>
+                    </div>
+
+                    <div class="mt-10 sm:mt-12">
+                        <div class="relative mx-auto hidden h-2.5 max-w-[1060px] rounded-full border border-[#7E5D28] bg-gradient-to-b from-[#DFBA64] via-[#B48A3B] to-[#745420] shadow-xs lg:block">
+                            <span class="absolute -left-2 -top-1 h-4 w-4 rounded-full border border-[#6E4F1C] bg-gradient-to-br from-[#F2D588] to-[#9E752E]" />
+                            <span class="absolute -right-2 -top-1 h-4 w-4 rounded-full border border-[#6E4F1C] bg-gradient-to-br from-[#F2D588] to-[#9E752E]" />
+                        </div>
+
+                        <div class="mx-auto grid max-w-[1020px] grid-cols-2 gap-4 sm:gap-7 lg:-mt-0.5 lg:grid-cols-4">
+                            {banners
+                                .iter()
+                                .enumerate()
+                                .map(|(idx, &(id, title, is_crimson))| {
+                                    let delay = idx * 60;
+                                    let bg_cls = if is_crimson { "bg-[#7E1721]" } else { "bg-[#1B2D59]" };
+                                    let icon_cls = if is_crimson {
+                                        "relative z-10 h-5 w-5 sm:h-7 sm:w-7 text-[#7E1721]"
+                                    } else {
+                                        "relative z-10 h-5 w-5 sm:h-7 sm:w-7 text-[#1B2D59]"
+                                    };
+                                    view! {
+                                        <div
+                                            class="mt-anim-fade-down relative flex flex-col items-center"
+                                            style=format!("animation-delay: {delay}ms;")
+                                        >
+                                            <div class="hidden w-full justify-between px-6 lg:flex" aria-hidden="true">
+                                                <span class="h-3.5 w-2 rounded-b-sm border border-[#7C5A25] bg-[#D8B25C]" />
+                                                <span class="h-3.5 w-2 rounded-b-sm border border-[#7C5A25] bg-[#D8B25C]" />
+                                            </div>
+                                            <button
+                                                type="button"
+                                                on:click=move |_| {
+                                                    if !events.get_untracked().is_empty() {
+                                                        selected_category.update(|cur| {
+                                                            *cur = if cur == id { "all".to_string() } else { id.to_string() };
+                                                        });
+                                                    }
+                                                }
+                                                aria-pressed=move || {
+                                                    if events.get().is_empty() {
+                                                        None
+                                                    } else if selected_category.get() == id {
+                                                        Some("true")
+                                                    } else {
+                                                        Some("false")
+                                                    }
+                                                }
+                                                style="transform-origin: top center;"
+                                                class=move || {
+                                                    let cursor = if events.get().is_empty() { "cursor-default" } else { "cursor-pointer mt-pennant-hover" };
+                                                    format!("ui-transition group relative w-full drop-shadow-[0_10px_14px_rgba(32,20,12,0.22)] {cursor}")
+                                                }
+                                            >
+                                                <div class=format!("heraldic-pennant relative flex min-h-[172px] flex-col items-center justify-center px-3 pt-5 pb-8 text-center sm:min-h-[245px] sm:px-5 sm:pt-7 sm:pb-12 {bg_cls}")>
+                                                    <div
+                                                        aria-hidden="true"
+                                                        class=move || {
+                                                            let border = if selected_category.get() == id { "border-[#F2D583]" } else { "border-[#C9A24A]/65" };
+                                                            format!("heraldic-pennant pointer-events-none absolute inset-1.5 border sm:inset-2 {border}")
+                                                        }
+                                                    />
+                                                    <div class="relative z-10 flex h-12 w-10 items-center justify-center sm:h-16 sm:w-14">
+                                                        <svg viewBox="0 0 64 74" class="absolute inset-0 h-full w-full" aria-hidden="true">
+                                                            <path d="M6 6 L58 6 L58 38 C58 55 32 68 32 68 C32 68 6 55 6 38 Z" fill="#F5EBCD" stroke="#C9A24A" stroke-width="3" />
+                                                        </svg>
+                                                        {match id {
+                                                            "tech" => view! { <IconSettings class=icon_cls /> }.into_any(),
+                                                            "business" => view! { <IconScale class=icon_cls /> }.into_any(),
+                                                            "creative" => view! { <IconFeather class=icon_cls /> }.into_any(),
+                                                            _ => view! { <IconKeyRound class=icon_cls /> }.into_any(),
+                                                        }}
+                                                    </div>
+                                                    <span class="font-royal-serif relative z-10 mt-3 text-[14.5px] font-semibold leading-snug text-[#FAF0D7] sm:mt-4 sm:text-[19px]">
+                                                        {title}
+                                                    </span>
+                                                </div>
+                                            </button>
+                                        </div>
+                                    }
+                                })
+                                .collect_view()}
+                        </div>
+
+                        <Show when=move || !events.get().is_empty() && selected_category.get() != "all">
+                            <div class="mt-6 text-center">
+                                <button
+                                    type="button"
+                                    on:click=move |_| selected_category.set("all".to_string())
+                                    class="ui-transition inline-flex items-center rounded-[5px] border border-[#7A1620] bg-[#F4EBDA] px-4 py-1.5 text-[14px] font-semibold text-[#7A1620] hover:bg-[#7A1620] hover:text-[#FAF1DC] cursor-pointer"
+                                >
+                                    {move || format!("Show all events ({})", events.get().len())}
+                                </button>
+                            </div>
+                        </Show>
+                    </div>
+
+                    <Show when=move || !loading_events.get() && !events.get().is_empty()>
+                        <div class="mt-12 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+                            {move || {
+                                filtered_events
+                                    .get()
+                                    .into_iter()
+                                    .enumerate()
+                                    .map(|(idx, ev)| view! {
+                                        <EventCard
+                                            event=ev
+                                            index=idx
+                                            on_show_details=Callback::new(move |e: EventRecord| active_details_event.set(Some(e)))
+                                        />
+                                    })
+                                    .collect_view()
+                            }}
+                        </div>
+                    </Show>
+
+                    <Show when=move || !loading_events.get() && !events.get().is_empty() && filtered_events.get().is_empty()>
+                        <p class="mt-10 text-center text-[15px] text-[#5C4B3B]">
+                            "No events in this category yet. Select \"Show all events\" to browse all competitions."
+                        </p>
+                    </Show>
+                </div>
+            </section>
+        }
+    };
+
+    let render_about = move || {
+        view! {
+            <section id="about" class="bg-royal-night flex-1 py-12 text-[#F5EEDB] sm:py-16 lg:py-24">
+                <div class="site-container">
+                    <div class="text-center">
+                        <h1 class="font-blackletter text-[38px] leading-tight text-[#F4E3B4] sm:text-[50px]">
+                            "About Midas Touch '27"
+                        </h1>
+                        <GoldDiamondDivider light=true />
+                    </div>
+
+                    <div class="mx-auto mt-10 grid max-w-[960px] grid-cols-1 items-center gap-8 md:grid-cols-12 md:gap-10">
+                        <div class="flex items-start gap-4 md:col-span-7">
+                            <div
+                                aria-hidden="true"
+                                class="flex h-16 w-16 shrink-0 items-center justify-center rounded-[4px] border-2 border-[#C9A24A] bg-[#7A1620] shadow-sm transition-transform hover:-rotate-3 hover:scale-105 sm:h-[72px] sm:w-[72px]"
+                            >
+                                <span class="font-blackletter text-[38px] leading-none text-[#F5E3B3] sm:text-[42px]">
+                                    "M"
+                                </span>
+                            </div>
+                            <p class="font-royal-serif text-[18px] leading-[1.6] text-[#EDE6D4] sm:text-[20px]">
+                                <span class="sr-only">"M"</span>
+                                "idas Touch 2027 is a national level inter-collegiate talent conclave organized by Kongunadu Arts and Science College (Autonomous), Coimbatore."
+                            </p>
+                        </div>
+
+                        <div class="space-y-4 border-t border-[#C9A24A]/50 pt-6 md:col-span-5 md:border-t-0 md:border-l md:pt-0 md:pl-8">
+                            <div class="flex items-baseline gap-4">
+                                <span class="font-blackletter w-20 shrink-0 text-[28px] text-[#E4C26B]">"1973"</span>
+                                <span class="font-royal-serif text-[17px] text-[#CBD2E4]">"Established"</span>
+                            </div>
+                            <div class="flex items-baseline gap-4">
+                                <span class="font-blackletter w-20 shrink-0 text-[28px] text-[#E4C26B]">"A+"</span>
+                                <span class="font-royal-serif text-[17px] text-[#CBD2E4]">"NAAC, 4th cycle"</span>
+                            </div>
+                            <div class="flex items-baseline gap-4">
+                                <span class="font-blackletter w-20 shrink-0 text-[26px] text-[#E4C26B]">"UGC"</span>
+                                <span class="font-royal-serif text-[17px] text-[#CBD2E4]">"College of Excellence"</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mt-16 sm:mt-20">
+                        <div class="text-center">
+                            <h2 class="font-blackletter text-[36px] leading-tight text-[#F4E3B4] sm:text-[46px]">
+                                "Schedule"
+                            </h2>
+                            <GoldDiamondDivider light=true />
+                        </div>
+
+                        <div class="relative mx-auto mt-10 max-w-[1000px]">
+                            <div
+                                aria-hidden="true"
+                                class="pointer-events-none absolute top-8 right-[16%] left-[16%] hidden border-t-2 border-dotted border-[#C9A24A]/65 md:block"
+                            />
+                            <div class="grid grid-cols-1 gap-4 md:grid-cols-3 md:gap-8">
+                                {schedule_days
+                                    .iter()
+                                    .map(|&(numeral, day, title, detail, venue)| view! {
+                                        <div class="mt-card-hover relative z-10 rounded-[10px] border border-[#C9A24A]/25 bg-[#152040]/55 p-5 text-center md:rounded-none md:border-0 md:bg-transparent md:p-0">
+                                            <RomanSeal numeral=numeral />
+                                            <p class="font-royal-serif mt-4 text-[16px] font-semibold text-[#E4C26B]">{day}</p>
+                                            <h3 class="font-royal-serif mt-1 text-[22px] font-bold leading-snug text-[#FAF1DC]">{title}</h3>
+                                            <p class="mt-2 text-[15px] leading-relaxed text-[#CBD2E4]">{detail}</p>
+                                            <p class="font-royal-serif mt-2 text-[15px] italic text-[#E4C26B]/90">{venue}</p>
+                                        </div>
+                                    })
+                                    .collect_view()}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mt-14 flex flex-wrap items-center justify-center gap-3.5">
+                        <button
+                            type="button"
+                            on:click=move |_| navigate_to_page("register")
+                            class="ui-transition inline-flex h-11 items-center justify-center rounded-[5px] border border-[#C9A24A] bg-[#7D1822] px-6 text-[15px] font-semibold text-[#FAF1DC] hover:bg-[#961D29] cursor-pointer"
+                        >
+                            "Register now"
+                        </button>
+                        <a
+                            href="#events"
+                            class="ui-transition inline-flex h-11 items-center justify-center rounded-[5px] border border-[#C9A24A] bg-[#F4EBDA] px-6 text-[15px] font-semibold text-[#4E1017] hover:bg-[#FFF9ED]"
+                        >
+                            "View events"
+                        </a>
+                    </div>
+                </div>
+            </section>
+        }
+    };
+
+    let render_contact = move || {
+        view! {
+            <section id="contact" class="bg-parchment-textured flex-1 py-12 text-[#241914] sm:py-16 lg:py-24">
+                <div class="site-container">
+                    <div class="text-center">
+                        <h1 class="font-blackletter text-[40px] leading-tight text-[#7A1620] sm:text-[50px]">
+                            "Contact"
+                        </h1>
+                        <GoldDiamondDivider />
+                    </div>
+
+                    <div class="mt-10 grid grid-cols-1 gap-6 lg:grid-cols-3">
+                        <div class="mt-card-hover rounded-[6px] border border-[#B5A074] bg-[#F1E6CE] p-1.5 shadow-xs">
+                            <div class="h-full rounded-[4px] border border-[#D4C39D] p-6">
+                                <div>
+                                    <h2 class="font-blackletter text-[26px] leading-snug text-[#7A1620]">"Student coordinators"</h2>
+                                    <ul class="mt-4 space-y-3.5">
+                                        <li>
+                                            <p class="text-[16px] font-bold text-[#241914]">"Saurabh Maurya"</p>
+                                            <p class="text-[14px] text-[#5C4B3B]">"Midas Touch Secretary"</p>
+                                            <a
+                                                href="tel:+919342754901"
+                                                class="ui-transition mt-1 inline-block text-[15px] font-semibold text-[#7A1620] underline decoration-[#C9A24A] underline-offset-4 hover:text-[#4E1017]"
+                                            >
+                                                "+91 93427 54901"
+                                            </a>
+                                        </li>
+                                    </ul>
+                                </div>
+
+                                <div class="mt-6 border-t border-[#C9B387] pt-5">
+                                    <h2 class="font-blackletter text-[26px] leading-snug text-[#7A1620]">"Staff coordinators"</h2>
+                                    <ul class="mt-4 space-y-3.5">
+                                        <li class="border-b border-[#D8C8A6] pb-3">
+                                            <p class="text-[16px] font-bold text-[#241914]">"Nihil CM"</p>
+                                            <p class="text-[14px] text-[#5C4B3B]">"Staff Coordinator"</p>
+                                        </li>
+                                        <li>
+                                            <p class="text-[16px] font-bold text-[#241914]">"Dr. Jennie UR"</p>
+                                            <p class="text-[14px] text-[#5C4B3B]">"Staff Coordinator"</p>
+                                        </li>
+                                    </ul>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mt-card-hover rounded-[6px] border border-[#B5A074] bg-[#F1E6CE] p-1.5 shadow-xs">
+                            <div class="h-full rounded-[4px] border border-[#D4C39D] p-6">
+                                <h2 class="font-blackletter text-[26px] leading-snug text-[#7A1620]">"College"</h2>
+                                <div class="mt-5 space-y-5">
+                                    <div class="border-b border-[#D8C8A6] pb-4">
+                                        <p class="text-[16px] font-bold text-[#241914]">"Conclave Secretariat"</p>
+                                        <p class="text-[14px] text-[#5C4B3B]">"Kongunadu Arts and Science College"</p>
+                                        <a
+                                            href="tel:+914222642095"
+                                            class="ui-transition mt-1 inline-block text-[15px] font-semibold text-[#7A1620] underline decoration-[#C9A24A] underline-offset-4 hover:text-[#4E1017]"
+                                        >
+                                            "+91 422 2642095"
+                                        </a>
+                                    </div>
+                                    <div>
+                                        <p class="text-[16px] font-bold text-[#241914]">"Email support"</p>
+                                        <p class="text-[14px] text-[#5C4B3B]">"For general queries"</p>
+                                        <a
+                                            href="mailto:info@kongunaducollege.ac.in"
+                                            class="ui-transition mt-1 inline-block break-all text-[15px] font-semibold text-[#7A1620] underline decoration-[#C9A24A] underline-offset-4 hover:text-[#4E1017]"
+                                        >
+                                            "info@kongunaducollege.ac.in"
+                                        </a>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mt-card-hover rounded-[6px] border border-[#B5A074] bg-[#F1E6CE] p-1.5 shadow-xs">
+                            <div class="flex h-full flex-col justify-between rounded-[4px] border border-[#D4C39D] p-6">
+                                <div>
+                                    <h2 class="font-blackletter text-[26px] leading-snug text-[#7A1620]">"Venue"</h2>
+                                    <p class="mt-4 text-[15px] leading-relaxed text-[#3C2B1E]">
+                                        "Kongunadu Arts and Science College (Autonomous), G.N. Mills Post, Mettupalayam Road, Coimbatore – 641 029, Tamil Nadu, India."
+                                    </p>
+                                    <a
+                                        href="https://maps.google.com/?q=Kongunadu+Arts+and+Science+College+Coimbatore"
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        aria-label="View Kongunadu Arts and Science College on Google Maps"
+                                        class="ui-transition mt-4 block overflow-hidden rounded-[5px] border border-[#B9A378] bg-[#E8DAC0] hover:border-[#7A1620]"
+                                    >
+                                        <svg
+                                            viewBox="0 0 320 130"
+                                            class="h-32 w-full"
+                                            role="img"
+                                            aria-label="Campus locator map showing Kongunadu Arts and Science College on Mettupalayam Road, G.N. Mills Post, Coimbatore"
+                                        >
+                                            <rect width="320" height="130" fill="#E6D7B8" />
+                                            <g stroke="#CBB991" stroke-width="0.7" opacity="0.7">
+                                                <line x1="0" y1="32" x2="320" y2="32" />
+                                                <line x1="0" y1="65" x2="320" y2="65" />
+                                                <line x1="0" y1="98" x2="320" y2="98" />
+                                                <line x1="80" y1="0" x2="80" y2="130" />
+                                                <line x1="160" y1="0" x2="160" y2="130" />
+                                                <line x1="240" y1="0" x2="240" y2="130" />
+                                            </g>
+                                            <path d="M18 96 Q110 88 195 104 T308 86" fill="none" stroke="#C5B083" stroke-width="4" />
+                                            <path d="M126 12 L134 120" fill="none" stroke="#C5B083" stroke-width="3.5" />
+                                            <path d="M22 114 C96 86, 178 66, 298 22" fill="none" stroke="#A68C58" stroke-width="8" stroke-linecap="round" />
+                                            <path d="M22 114 C96 86, 178 66, 298 22" fill="none" stroke="#F4EBDA" stroke-width="4.5" stroke-linecap="round" />
+                                            <text x="84" y="102" transform="rotate(-17 84 102)" fill="#6E5738" font-size="8.5" font-weight="600" style="font-family: Source Sans 3, sans-serif;">
+                                                "Mettupalayam Rd · NH 181"
+                                            </text>
+                                            <rect x="132" y="34" width="54" height="30" rx="3" fill="#D9C59A" stroke="#9C8454" stroke-width="1" />
+                                            <path d="M159 14 C152 14 147 19 147 26 C147 35 159 48 159 48 C159 48 171 35 171 26 C171 19 166 14 159 14 Z" fill="#7A1620" stroke="#C9A24A" stroke-width="1.8" />
+                                            <circle cx="159" cy="26" r="4" fill="#FAF1DC" />
+                                            <rect x="178" y="14" width="84" height="27" rx="3" fill="#FAF4E6" fill-opacity="0.92" stroke="#B9A378" stroke-width="0.8" />
+                                            <text x="184" y="26" fill="#241914" font-size="10" font-weight="700" style="font-family: Cormorant Garamond, Georgia, serif;">
+                                                "KASC Campus"
+                                            </text>
+                                            <text x="184" y="36" fill="#5C4B3B" font-size="8" style="font-family: Source Sans 3, sans-serif;">
+                                                "G.N. Mills Post"
+                                            </text>
+                                            <g transform="translate(284, 98)" stroke="#7A1620" stroke-width="1.1" fill="none">
+                                                <circle cx="0" cy="0" r="14" stroke="#A68C58" stroke-dasharray="2 2" />
+                                                <polygon points="0,-11 3,0 0,3 -3,0" fill="#7A1620" />
+                                                <polygon points="0,11 3,0 0,-3 -3,0" fill="#B9A378" stroke="#8C7348" />
+                                                <text x="0" y="-15" text-anchor="middle" fill="#7A1620" font-size="7.5" font-weight="700" stroke="none">"N"</text>
+                                            </g>
+                                        </svg>
+                                    </a>
+                                </div>
+
+                                <div class="mt-4">
+                                    <a
+                                        href="https://maps.google.com/?q=Kongunadu+Arts+and+Science+College+Coimbatore"
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        class="ui-transition inline-flex items-center gap-1.5 text-[15px] font-semibold text-[#7A1620] underline decoration-[#C9A24A] underline-offset-4 hover:text-[#4E1017]"
+                                    >
+                                        <span>"Open in Google Maps"</span>
+                                        <IconExternalLink class="h-3.5 w-3.5" />
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        }
+    };
+
+    view! {
+        <Show
+            when=move || current_page.get() != "admin"
+            fallback=move || view! { <AdminDashboard on_back_to_site=navigate_to_site /> }
+        >
+            // Mobile-Only Side Push Drawer Backdrop (< 768px)
+            <div
+                id="mobile-side-navigation"
+                aria-hidden=move || if mobile_menu_open.get() { "false" } else { "true" }
+                class=move || {
+                    if mobile_menu_open.get() {
+                        "mt-mobile-drawer-backdrop is-open"
+                    } else {
+                        "mt-mobile-drawer-backdrop"
+                    }
+                }
+            >
+                <div class="flex h-full flex-col justify-between px-4 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))]">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex min-w-0 items-center gap-2.5">
+                            <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#C9A24A] bg-[#3B0A10] p-1 shadow-sm">
+                                <img
+                                    src="assets/midas-touch-logo.webp"
+                                    alt="Midas Touch crest"
+                                    width="36"
+                                    height="36"
+                                    decoding="async"
+                                    class="h-9 w-9 rounded-full object-contain"
+                                />
+                            </div>
+                            <div class="min-w-0 leading-tight">
+                                <p class="font-royal-serif truncate text-[16.5px] font-bold text-[#F5EEDB]">
+                                    "Midas Touch "
+                                    <span class="text-[#E8C56E]">"'27"</span>
+                                </p>
+                                <p class="truncate text-[11px] text-[#E8C56E]/80">"KASC Coimbatore"</p>
+                            </div>
+                        </div>
+
+                        <button
+                            type="button"
+                            tabindex=move || if mobile_menu_open.get() { "0" } else { "-1" }
+                            on:click=move |_| close_mobile_menu(false)
+                            aria-label="Close navigation menu"
+                            class="ui-transition flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#C9A24A]/60 bg-[#3B0A10] text-[#F5EEDB] hover:bg-[#7A1620] cursor-pointer"
+                        >
+                            <IconX class="h-5 w-5" />
+                        </button>
+                    </div>
+
+                    <nav
+                        aria-label="Mobile navigation"
+                        class="mt-mobile-drawer-inner my-auto flex flex-col gap-1.5"
+                    >
+                        {[
+                            ("home", "Home"),
+                            ("events", "Events"),
+                            ("about", "About"),
+                            ("gallery", "Gallery"),
+                            ("contact", "Contact"),
+                        ]
+                            .into_iter()
+                            .map(|(id, label)| {
+                                view! {
+                                    <button
+                                        type="button"
+                                        tabindex=move || if mobile_menu_open.get() { "0" } else { "-1" }
+                                        aria-current=move || (current_page.get() == id).then_some("page")
+                                        on:click=move |_| {
+                                            navigate_to_page(id);
+                                            close_mobile_menu(true);
+                                        }
+                                        class=move || {
+                                            if current_page.get() == id {
+                                                "ui-transition flex min-h-[44px] w-full items-center gap-3 rounded-[12px] border border-[#C9A24A]/45 bg-[#3B0A10] px-3 py-2 text-left text-[15.5px] font-semibold text-[#F4D160] cursor-pointer"
+                                            } else {
+                                                "ui-transition flex min-h-[44px] w-full items-center gap-3 rounded-[12px] px-3 py-2 text-left text-[15.5px] font-semibold text-[#F5EEDB] hover:bg-[#5E141B] hover:text-[#F4D160] cursor-pointer"
+                                            }
+                                        }
+                                    >
+                                        {match id {
+                                            "home" => view! { <IconHome class="h-[19px] w-[19px] shrink-0" /> }.into_any(),
+                                            "events" => view! { <IconTrophy class="h-[19px] w-[19px] shrink-0" /> }.into_any(),
+                                            "about" => view! { <IconCalendar class="h-[19px] w-[19px] shrink-0" /> }.into_any(),
+                                            "gallery" => view! { <IconCamera class="h-[19px] w-[19px] shrink-0" /> }.into_any(),
+                                            _ => view! { <IconPhone class="h-[19px] w-[19px] shrink-0" /> }.into_any(),
+                                        }}
+                                        <span class="truncate">{label}</span>
+                                    </button>
+                                }
+                            })
+                            .collect_view()}
+
+                        <div class="my-2 h-px w-full bg-[#E8C56E]/25" aria-hidden="true" />
+
+                        <button
+                            type="button"
+                            tabindex=move || if mobile_menu_open.get() { "0" } else { "-1" }
+                            aria-current=move || (current_page.get() == "register").then_some("page")
+                            on:click=move |_| {
+                                navigate_to_page("register");
+                                close_mobile_menu(true);
+                            }
+                            class=move || {
+                                if current_page.get() == "register" {
+                                    "ui-transition flex min-h-[44px] w-full items-center gap-3 rounded-[12px] border border-[#FAF1DC] bg-[#E8C56E] px-3 py-2 text-left text-[15.5px] font-bold text-[#1C1108] cursor-pointer"
+                                } else {
+                                    "ui-transition flex min-h-[44px] w-full items-center gap-3 rounded-[12px] border border-[#F3D991]/50 bg-[#C9A24A] px-3 py-2 text-left text-[15.5px] font-bold text-[#1C1108] hover:bg-[#DDB963] cursor-pointer"
+                                }
+                            }
+                        >
+                            <IconUserCheck class="h-[19px] w-[19px] shrink-0" />
+                            <span class="truncate">"Register"</span>
+                        </button>
+                    </nav>
+
+                    <p class="w-[min(calc(60vw-24px),235px)] text-[11.5px] leading-snug text-[#F5EEDB]/60">
+                        "PG Department of English · March 2027"
+                    </p>
+                </div>
+            </div>
+
+            // Stacked Ghost Card behind the live site card (Mobile Only)
+            <div
+                aria-hidden="true"
+                class=move || {
+                    if mobile_menu_open.get() {
+                        "mt-mobile-ghost-card is-open"
+                    } else {
+                        "mt-mobile-ghost-card"
+                    }
+                }
+            />
+
+            // Main Live Site Shell
+            <div class=move || {
+                let mut cls = String::from("mt-app-shell min-h-screen bg-[#0B1124] text-[#F5EEDB] flex flex-col");
+                if mobile_menu_locked.get() {
+                    cls.push_str(" is-locked");
+                }
+                if mobile_menu_open.get() {
+                    cls.push_str(" is-open");
+                }
+                cls
+            }>
+                <Show when=move || mobile_menu_open.get()>
+                    <button
+                        type="button"
+                        class="mt-app-shell-dismiss md:hidden"
+                        aria-label="Return to page"
+                        on:click=move |_| close_mobile_menu(false)
+                    />
+                </Show>
+
+                <div
+                    class="flex min-h-screen flex-1 flex-col"
+                    style=move || {
+                        if mobile_menu_locked.get() {
+                            format!("transform: translateY(-{}px);", saved_scroll_y.get())
+                        } else {
+                            String::new()
+                        }
+                    }
+                >
+                <InstitutionalHeader />
+                <Navbar
+                    mobile_menu_open=mobile_menu_sig
+                    on_toggle_mobile_menu=toggle_mobile_menu
+                />
+
+                <main class="flex-1 flex flex-col">
+                    {move || match current_page.get().as_str() {
+                        "events" => render_events().into_any(),
+                        "about" => render_about().into_any(),
+                        "gallery" => view! { <GallerySection /> }.into_any(),
+                        "register" => view! {
+                            <RegistrationForm
+                                events=events
+                                preselected_event_id=preselected_event_id
+                                on_success=Callback::new(move |result: PassModalData| {
+                                    new_pass_data.set(Some(result));
+                                    load_events();
+                                })
+                            />
+                        }.into_any(),
+                        "contact" => render_contact().into_any(),
+                        _ => render_home().into_any(),
+                    }}
+                </main>
+
+                {move || {
+                    let top_color = match current_page.get().as_str() {
+                        "about" => "#121C38",
+                        "register" => "#3A0A10",
+                        _ => "#E8DAC0",
+                    };
+                    view! { <Footer top_color=top_color /> }
+                }}
+                </div>
+            </div>
+
+            // Desktop-Only macOS-Style Floating Dock (>= 768px)
+            <DesktopDock active_page=active_page_sig on_register_click=go_to_register />
+
+            {move || active_details_event.get().map(|ev| view! {
+                <EventDetailsModal
+                    event=ev
+                    on_close=Callback::new(move |_| active_details_event.set(None))
+                    on_register=select_event_for_reg
+                />
+            })}
+
+            {move || new_pass_data.get().map(|pass| view! {
+                <DelegatePassModal
+                    data=pass
+                    on_close=Callback::new(move |_| new_pass_data.set(None))
+                />
+            })}
+        </Show>
+    }
+}
