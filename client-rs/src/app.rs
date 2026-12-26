@@ -16,11 +16,37 @@ use crate::icons::{
     IconKeyRound, IconPhone, IconScale, IconSettings, IconTrophy, IconUserCheck, IconX,
 };
 use crate::models::{fallback_events, EventRecord, EventsResponse, PassModalData};
+use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use std::time::Duration;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::JsCast;
+use web_sys::{MouseEvent, PointerEvent};
+
+const MOBILE_DRAWER_ITEMS: &[(&str, &str)] = &[
+    ("home", "Home"),
+    ("events", "Events"),
+    ("about", "About"),
+    ("gallery", "Gallery"),
+    ("contact", "Contact"),
+    ("register", "Register"),
+];
+
+const MOBILE_DRAWER_LAST_INDEX: f64 = 5.0;
+
+fn drawer_slot_from_client_y(track_ref: NodeRef<html::Nav>, client_y: i32) -> f64 {
+    let Some(el) = track_ref.get_untracked() else {
+        return 0.0;
+    };
+    let rect = el.get_bounding_client_rect();
+    if rect.height() <= 0.0 {
+        return 0.0;
+    }
+    let slot_height = rect.height() / (MOBILE_DRAWER_ITEMS.len() as f64);
+    let raw = (client_y as f64 - rect.top()) / slot_height - 0.5;
+    raw.clamp(0.0, MOBILE_DRAWER_LAST_INDEX)
+}
 
 fn is_valid_page(s: &str) -> bool {
     matches!(
@@ -131,6 +157,16 @@ pub fn App() -> impl IntoView {
     let mobile_menu_locked = RwSignal::new(false);
     let saved_scroll_y = RwSignal::new(0.0_f64);
     let close_gen = RwSignal::new(0u32);
+    let preview_page = RwSignal::new(Option::<&'static str>::None);
+    let drawer_drag_slot = RwSignal::new(Option::<f64>::None);
+    let drawer_track_ref: NodeRef<html::Nav> = NodeRef::new();
+    let drawer_drag_active = StoredValue::new(false);
+    let drawer_drag_pointer_id = StoredValue::new(0i32);
+    let drawer_drag_start_y = StoredValue::new(0i32);
+    let drawer_drag_moved = StoredValue::new(false);
+    let drawer_drag_last_slot = StoredValue::new(0.0f64);
+    let drawer_drag_last_idx = StoredValue::new(-1i32);
+    let drawer_suppress_click = StoredValue::new(false);
 
     let open_mobile_menu = move || {
         close_gen.update(|g| *g += 1);
@@ -153,6 +189,11 @@ pub fn App() -> impl IntoView {
     };
 
     let close_mobile_menu = move |reset_scroll: bool| {
+        drawer_drag_active.set_value(false);
+        drawer_drag_moved.set_value(false);
+        drawer_drag_last_idx.set_value(-1);
+        drawer_drag_slot.set(None);
+        preview_page.set(None);
         if reset_scroll {
             saved_scroll_y.set(0.0);
         }
@@ -369,7 +410,102 @@ pub fn App() -> impl IntoView {
     ];
 
     let active_page_sig: Signal<String> = current_page.read_only().into();
+    let displayed_page_sig: Signal<String> = Signal::derive(move || {
+        if mobile_menu_open.get() {
+            if let Some(p) = preview_page.get() {
+                return p.to_string();
+            }
+        }
+        current_page.get()
+    });
     let mobile_menu_sig: Signal<bool> = mobile_menu_open.read_only().into();
+
+    let drawer_active_index = move || {
+        let cur = current_page.get();
+        MOBILE_DRAWER_ITEMS.iter().position(|(id, _)| *id == cur)
+    };
+    let drawer_highlighted_index = move || {
+        if let Some(slot) = drawer_drag_slot.get() {
+            Some(slot.round().clamp(0.0, MOBILE_DRAWER_LAST_INDEX) as usize)
+        } else {
+            drawer_active_index()
+        }
+    };
+
+    let on_drawer_pointer_down = move |ev: PointerEvent| {
+        if ev.pointer_type() == "mouse" && ev.button() != 0 {
+            return;
+        }
+        if !mobile_menu_open.get_untracked() {
+            return;
+        }
+        drawer_suppress_click.set_value(false);
+        let init = drawer_slot_from_client_y(drawer_track_ref, ev.client_y());
+        drawer_drag_active.set_value(true);
+        drawer_drag_pointer_id.set_value(ev.pointer_id());
+        drawer_drag_start_y.set_value(ev.client_y());
+        drawer_drag_moved.set_value(false);
+        drawer_drag_last_slot.set_value(init);
+        drawer_drag_last_idx.set_value(init.round() as i32);
+    };
+
+    let on_drawer_pointer_move = move |ev: PointerEvent| {
+        if !drawer_drag_active.get_value() || drawer_drag_pointer_id.get_value() != ev.pointer_id() {
+            return;
+        }
+        let dy = (ev.client_y() - drawer_drag_start_y.get_value()).abs();
+        if !drawer_drag_moved.get_value() {
+            if dy < 6 {
+                return;
+            }
+            drawer_drag_moved.set_value(true);
+            drawer_suppress_click.set_value(true);
+            if let Some(el) = drawer_track_ref.get_untracked() {
+                let _ = el.set_pointer_capture(ev.pointer_id());
+            }
+        }
+        let next = drawer_slot_from_client_y(drawer_track_ref, ev.client_y());
+        let next_idx = next.round().clamp(0.0, MOBILE_DRAWER_LAST_INDEX) as usize;
+        drawer_drag_last_slot.set_value(next);
+        drawer_drag_slot.set(Some(next));
+        if drawer_drag_last_idx.get_value() != next_idx as i32 {
+            drawer_drag_last_idx.set_value(next_idx as i32);
+            if let Some((id, _)) = MOBILE_DRAWER_ITEMS.get(next_idx).copied() {
+                preview_page.set(Some(id));
+            }
+        }
+    };
+
+    let finish_drawer_drag = move |ev: PointerEvent, commit: bool| {
+        if !drawer_drag_active.get_value() || drawer_drag_pointer_id.get_value() != ev.pointer_id() {
+            return;
+        }
+        let was_moved = drawer_drag_moved.get_value();
+        let target_idx = drawer_drag_last_slot.get_value().round().clamp(0.0, MOBILE_DRAWER_LAST_INDEX) as usize;
+        if was_moved {
+            if let Some(el) = drawer_track_ref.get_untracked() {
+                let _ = el.release_pointer_capture(ev.pointer_id());
+            }
+            set_timeout(
+                move || drawer_suppress_click.set_value(false),
+                Duration::from_millis(0),
+            );
+        }
+        drawer_drag_active.set_value(false);
+        drawer_drag_moved.set_value(false);
+        drawer_drag_last_idx.set_value(-1);
+        drawer_drag_slot.set(None);
+        preview_page.set(None);
+        if was_moved && commit {
+            if let Some((id, _)) = MOBILE_DRAWER_ITEMS.get(target_idx).copied() {
+                let changed = current_page.get_untracked() != id;
+                if changed {
+                    navigate_to_page(id);
+                }
+                close_mobile_menu(changed);
+            }
+        }
+    };
 
     let render_home = move || {
         view! {
@@ -936,69 +1072,123 @@ pub fn App() -> impl IntoView {
                     </div>
 
                     <nav
+                        node_ref=drawer_track_ref
                         aria-label="Mobile navigation"
-                        class="mt-mobile-drawer-inner my-auto flex flex-col gap-1.5"
+                        on:pointerdown=on_drawer_pointer_down
+                        on:pointermove=on_drawer_pointer_move
+                        on:pointerup=move |ev| finish_drawer_drag(ev, true)
+                        on:pointercancel=move |ev| finish_drawer_drag(ev, false)
+                        style="touch-action: none; -webkit-touch-callout: none;"
+                        class="mt-mobile-drawer-inner relative my-auto flex select-none flex-col"
                     >
-                        {[
-                            ("home", "Home"),
-                            ("events", "Events"),
-                            ("about", "About"),
-                            ("gallery", "Gallery"),
-                            ("contact", "Contact"),
-                        ]
-                            .into_iter()
-                            .map(|(id, label)| {
+                        <div
+                            aria-hidden="true"
+                            style="height: calc(100% / 6);"
+                            class="pointer-events-none absolute inset-x-0 bottom-0 z-0 py-1"
+                        >
+                            <div
+                                style="background: linear-gradient(165deg, #F6E2A6 0%, #DFBE67 100%); box-shadow: inset 0 1px 0 rgba(255, 250, 234, 0.72), 0 2px 6px rgba(20, 6, 8, 0.25);"
+                                class="h-full w-full rounded-[12px] border border-[#F3D991]/55"
+                            />
+                        </div>
+
+                        <div
+                            aria-hidden="true"
+                            style="top: calc(5 * 100% / 6);"
+                            class="pointer-events-none absolute inset-x-2 z-0 h-px bg-[#E8C56E]/25"
+                        />
+
+                        {move || {
+                            let slot = drawer_drag_slot
+                                .get()
+                                .or_else(|| drawer_active_index().map(|i| i as f64));
+                            let is_dragging = drawer_drag_slot.get().is_some();
+                            slot.map(|val| {
+                                let pct = val * 100.0;
+                                let scale = if is_dragging { "1.025" } else { "1" };
+                                let transition = if is_dragging {
+                                    "none"
+                                } else {
+                                    "transform 260ms cubic-bezier(0.22, 1, 0.36, 1)"
+                                };
+                                let outer_style = format!(
+                                    "height: calc(100% / 6); transform: translate3d(0, {pct}%, 0) scale({scale}); transition: {transition};"
+                                );
                                 view! {
-                                    <button
-                                        type="button"
-                                        tabindex=move || if mobile_menu_open.get() { "0" } else { "-1" }
-                                        aria-current=move || (current_page.get() == id).then_some("page")
-                                        on:click=move |_| {
-                                            navigate_to_page(id);
-                                            close_mobile_menu(true);
-                                        }
-                                        class=move || {
-                                            if current_page.get() == id {
-                                                "ui-transition flex min-h-[44px] w-full items-center gap-3 rounded-[12px] border border-[#C9A24A]/45 bg-[#3B0A10] px-3 py-2 text-left text-[15.5px] font-semibold text-[#F4D160] cursor-pointer"
-                                            } else {
-                                                "ui-transition flex min-h-[44px] w-full items-center gap-3 rounded-[12px] px-3 py-2 text-left text-[15.5px] font-semibold text-[#F5EEDB] hover:bg-[#5E141B] hover:text-[#F4D160] cursor-pointer"
-                                            }
-                                        }
+                                    <div
+                                        aria-hidden="true"
+                                        style=outer_style
+                                        class="pointer-events-none absolute inset-x-0 top-0 z-10 py-1 will-change-transform"
                                     >
-                                        {match id {
-                                            "home" => view! { <IconHome class="h-[19px] w-[19px] shrink-0" /> }.into_any(),
-                                            "events" => view! { <IconTrophy class="h-[19px] w-[19px] shrink-0" /> }.into_any(),
-                                            "about" => view! { <IconCalendar class="h-[19px] w-[19px] shrink-0" /> }.into_any(),
-                                            "gallery" => view! { <IconCamera class="h-[19px] w-[19px] shrink-0" /> }.into_any(),
-                                            _ => view! { <IconPhone class="h-[19px] w-[19px] shrink-0" /> }.into_any(),
-                                        }}
-                                        <span class="truncate">{label}</span>
-                                    </button>
+                                        <div
+                                            style="background: linear-gradient(165deg, #4A0D14 0%, #2B060B 100%); box-shadow: 0 6px 14px rgba(10, 2, 4, 0.42), inset 0 1px 0 rgba(244, 209, 96, 0.3);"
+                                            class="h-full w-full rounded-[12px] border border-[#C9A24A]/70"
+                                        />
+                                    </div>
+                                }
+                            })
+                        }}
+
+                        {MOBILE_DRAWER_ITEMS
+                            .iter()
+                            .copied()
+                            .enumerate()
+                            .map(|(index, (id, label))| {
+                                let is_register = id == "register";
+                                view! {
+                                    <div class="relative z-20 h-[56px] py-1">
+                                        <button
+                                            type="button"
+                                            tabindex=move || if mobile_menu_open.get() { "0" } else { "-1" }
+                                            aria-current=move || (current_page.get() == id).then_some("page")
+                                            on:click=move |ev: MouseEvent| {
+                                                if drawer_suppress_click.get_value() {
+                                                    ev.prevent_default();
+                                                    ev.stop_propagation();
+                                                    drawer_suppress_click.set_value(false);
+                                                    return;
+                                                }
+                                                let changed = current_page.get_untracked() != id;
+                                                if changed {
+                                                    navigate_to_page(id);
+                                                }
+                                                close_mobile_menu(changed);
+                                            }
+                                            class=move || {
+                                                let hi = drawer_highlighted_index() == Some(index);
+                                                if hi {
+                                                    "no-depth flex h-full w-full items-center gap-3 rounded-[12px] px-3.5 text-left text-[15.5px] font-bold text-[#F4D160] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[#C9A24A] cursor-pointer"
+                                                } else if is_register {
+                                                    "no-depth flex h-full w-full items-center gap-3 rounded-[12px] px-3.5 text-left text-[15.5px] font-bold text-[#1C1108] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[#C9A24A] cursor-pointer"
+                                                } else {
+                                                    "no-depth flex h-full w-full items-center gap-3 rounded-[12px] bg-[#5E141B]/40 px-3.5 text-left text-[15.5px] font-semibold text-[#F5EEDB] outline-none transition-colors duration-150 hover:text-[#F4D160] focus-visible:ring-2 focus-visible:ring-[#C9A24A] cursor-pointer"
+                                                }
+                                            }
+                                        >
+                                            {move || {
+                                                let hi = drawer_highlighted_index() == Some(index);
+                                                let cls = if hi {
+                                                    "h-[19px] w-[19px] shrink-0 text-[#F4D160] [stroke-width:2.15]"
+                                                } else if is_register {
+                                                    "h-[19px] w-[19px] shrink-0 text-[#1C1108] [stroke-width:1.95]"
+                                                } else {
+                                                    "h-[19px] w-[19px] shrink-0 text-[#F5EEDB]/85 [stroke-width:1.8]"
+                                                };
+                                                match id {
+                                                    "home" => view! { <IconHome class=cls /> }.into_any(),
+                                                    "events" => view! { <IconTrophy class=cls /> }.into_any(),
+                                                    "about" => view! { <IconCalendar class=cls /> }.into_any(),
+                                                    "gallery" => view! { <IconCamera class=cls /> }.into_any(),
+                                                    "contact" => view! { <IconPhone class=cls /> }.into_any(),
+                                                    _ => view! { <IconUserCheck class=cls /> }.into_any(),
+                                                }
+                                            }}
+                                            <span class="truncate">{label}</span>
+                                        </button>
+                                    </div>
                                 }
                             })
                             .collect_view()}
-
-                        <div class="my-2 h-px w-full bg-[#E8C56E]/25" aria-hidden="true" />
-
-                        <button
-                            type="button"
-                            tabindex=move || if mobile_menu_open.get() { "0" } else { "-1" }
-                            aria-current=move || (current_page.get() == "register").then_some("page")
-                            on:click=move |_| {
-                                navigate_to_page("register");
-                                close_mobile_menu(true);
-                            }
-                            class=move || {
-                                if current_page.get() == "register" {
-                                    "ui-transition flex min-h-[44px] w-full items-center gap-3 rounded-[12px] border border-[#FAF1DC] bg-[#E8C56E] px-3 py-2 text-left text-[15.5px] font-bold text-[#1C1108] cursor-pointer"
-                                } else {
-                                    "ui-transition flex min-h-[44px] w-full items-center gap-3 rounded-[12px] border border-[#F3D991]/50 bg-[#C9A24A] px-3 py-2 text-left text-[15.5px] font-bold text-[#1C1108] hover:bg-[#DDB963] cursor-pointer"
-                                }
-                            }
-                        >
-                            <IconUserCheck class="h-[19px] w-[19px] shrink-0" />
-                            <span class="truncate">"Register"</span>
-                        </button>
                     </nav>
 
                     <p class="w-[min(calc(60vw-24px),235px)] text-[11.5px] leading-snug text-[#F5EEDB]/60">
@@ -1043,7 +1233,10 @@ pub fn App() -> impl IntoView {
                     class="flex min-h-screen flex-1 flex-col"
                     style=move || {
                         if mobile_menu_locked.get() {
-                            format!("transform: translateY(-{}px);", saved_scroll_y.get())
+                            let is_other = mobile_menu_open.get()
+                                && preview_page.get().is_some_and(|p| p != current_page.get());
+                            let offset = if is_other { 0.0 } else { saved_scroll_y.get() };
+                            format!("transform: translateY(-{offset}px);")
                         } else {
                             String::new()
                         }
@@ -1056,7 +1249,7 @@ pub fn App() -> impl IntoView {
                 />
 
                 <main class="flex-1 flex flex-col">
-                    {move || match current_page.get().as_str() {
+                    {move || match displayed_page_sig.get().as_str() {
                         "events" => render_events().into_any(),
                         "about" => render_about().into_any(),
                         "gallery" => view! { <GallerySection /> }.into_any(),
@@ -1076,7 +1269,7 @@ pub fn App() -> impl IntoView {
                 </main>
 
                 {move || {
-                    let top_color = match current_page.get().as_str() {
+                    let top_color = match displayed_page_sig.get().as_str() {
                         "about" => "#121C38",
                         "register" => "#3A0A10",
                         _ => "#E8DAC0",
@@ -1086,7 +1279,7 @@ pub fn App() -> impl IntoView {
                 </div>
 
                 // Mobile-Only Floating Pill Dock (< 768px; slides with the app card)
-                <MobileDock active_page=active_page_sig on_register_click=go_to_register />
+                <MobileDock active_page=displayed_page_sig on_register_click=go_to_register />
             </div>
 
             // Desktop-Only macOS-Style Floating Dock (>= 768px)

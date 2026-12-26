@@ -113,6 +113,29 @@ function RomanSeal({ numeral }) {
   );
 }
 
+const MOBILE_DRAWER_ITEMS = [
+  { id: 'home', label: 'Home', Icon: Home },
+  { id: 'events', label: 'Events', Icon: Trophy },
+  { id: 'about', label: 'About', Icon: Calendar },
+  { id: 'gallery', label: 'Gallery', Icon: Camera },
+  { id: 'contact', label: 'Contact', Icon: Phone },
+  { id: 'register', label: 'Register', Icon: UserCheck },
+];
+
+const MOBILE_DRAWER_LAST_INDEX = MOBILE_DRAWER_ITEMS.length - 1;
+
+const DRAWER_CAPSULE_STYLE = {
+  background: 'linear-gradient(165deg, #4A0D14 0%, #2B060B 100%)',
+  boxShadow:
+    '0 6px 14px rgba(10, 2, 4, 0.42), inset 0 1px 0 rgba(244, 209, 96, 0.3)',
+};
+
+const DRAWER_REGISTER_IDLE_STYLE = {
+  background: 'linear-gradient(165deg, #F6E2A6 0%, #DFBE67 100%)',
+  boxShadow:
+    'inset 0 1px 0 rgba(255, 250, 234, 0.72), 0 2px 6px rgba(20, 6, 8, 0.25)',
+};
+
 export default function App() {
   const [currentView, setCurrentView] = useState(parseRoute);
   const [events, setEvents] = useState([]);
@@ -124,8 +147,20 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileMenuLocked, setMobileMenuLocked] = useState(false);
   const [savedScrollY, setSavedScrollY] = useState(0);
+  const [drawerDragSlot, setDrawerDragSlot] = useState(null);
+  const [previewPage, setPreviewPage] = useState(null);
   const savedScrollRef = useRef(0);
   const closeTimerRef = useRef(null);
+  const drawerTrackRef = useRef(null);
+  const drawerDragRef = useRef({
+    active: false,
+    pointerId: null,
+    startY: 0,
+    moved: false,
+    lastSlot: 0,
+    lastIndex: -1,
+  });
+  const drawerSuppressClickRef = useRef(false);
 
   const openMobileMenu = useCallback(() => {
     if (closeTimerRef.current) {
@@ -144,6 +179,16 @@ export default function App() {
   }, []);
 
   const closeMobileMenu = useCallback((resetScroll = false) => {
+    drawerDragRef.current = {
+      active: false,
+      pointerId: null,
+      startY: 0,
+      moved: false,
+      lastSlot: 0,
+      lastIndex: -1,
+    };
+    setDrawerDragSlot(null);
+    setPreviewPage(null);
     if (resetScroll) {
       savedScrollRef.current = 0;
       setSavedScrollY(0);
@@ -358,25 +403,123 @@ export default function App() {
     },
   ];
 
+  const displayedView = mobileMenuOpen && previewPage ? previewPage : currentView;
+  const isPreviewingOther = mobileMenuOpen && previewPage && previewPage !== currentView;
+
   const footerTopColor =
-    currentView === 'about'
+    displayedView === 'about'
       ? '#121C38'
-      : currentView === 'register'
+      : displayedView === 'register'
       ? '#3A0A10'
       : '#E8DAC0';
 
-  const mobileNavItems = [
-    { id: 'home', label: 'Home', Icon: Home },
-    { id: 'events', label: 'Events', Icon: Trophy },
-    { id: 'about', label: 'About', Icon: Calendar },
-    { id: 'gallery', label: 'Gallery', Icon: Camera },
-    { id: 'contact', label: 'Contact', Icon: Phone },
-  ];
-
   const handleMobileNavSelect = (pageId) => {
-    navigateToPage(pageId);
-    closeMobileMenu(true);
+    const changed = pageId !== currentView;
+    if (changed) {
+      navigateToPage(pageId);
+    }
+    closeMobileMenu(changed);
   };
+
+  const drawerSlotFromClientY = (clientY) => {
+    const el = drawerTrackRef.current;
+    if (!el) return 0;
+    const rect = el.getBoundingClientRect();
+    if (!rect.height) return 0;
+    const slotHeight = rect.height / MOBILE_DRAWER_ITEMS.length;
+    const raw = (clientY - rect.top) / slotHeight - 0.5;
+    return Math.max(0, Math.min(MOBILE_DRAWER_LAST_INDEX, raw));
+  };
+
+  const handleDrawerPointerDown = (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (!mobileMenuOpen) return;
+    drawerSuppressClickRef.current = false;
+    const initialSlot = drawerSlotFromClientY(e.clientY);
+    drawerDragRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      startY: e.clientY,
+      moved: false,
+      lastSlot: initialSlot,
+      lastIndex: Math.round(initialSlot),
+    };
+  };
+
+  const handleDrawerPointerMove = (e) => {
+    const drag = drawerDragRef.current;
+    if (!drag.active || drag.pointerId !== e.pointerId) return;
+
+    const dy = Math.abs(e.clientY - drag.startY);
+    if (!drag.moved) {
+      if (dy < 6) return;
+      drag.moved = true;
+      drawerSuppressClickRef.current = true;
+      try {
+        drawerTrackRef.current?.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture errors
+      }
+    }
+
+    const nextSlot = drawerSlotFromClientY(e.clientY);
+    const nextIdx = Math.max(0, Math.min(MOBILE_DRAWER_LAST_INDEX, Math.round(nextSlot)));
+    drag.lastSlot = nextSlot;
+    setDrawerDragSlot(nextSlot);
+    if (nextIdx !== drag.lastIndex || previewPage !== MOBILE_DRAWER_ITEMS[nextIdx].id) {
+      drag.lastIndex = nextIdx;
+      setPreviewPage(MOBILE_DRAWER_ITEMS[nextIdx].id);
+    }
+  };
+
+  const finishDrawerDrag = (e, shouldCommit) => {
+    const drag = drawerDragRef.current;
+    if (!drag.active || drag.pointerId !== e.pointerId) return;
+
+    const wasMoved = drag.moved;
+    const targetIdx = Math.max(0, Math.min(MOBILE_DRAWER_LAST_INDEX, Math.round(drag.lastSlot)));
+
+    if (wasMoved) {
+      try {
+        drawerTrackRef.current?.releasePointerCapture(e.pointerId);
+      } catch {
+        // Ignore release errors
+      }
+      window.setTimeout(() => {
+        drawerSuppressClickRef.current = false;
+      }, 0);
+    }
+
+    drawerDragRef.current = {
+      active: false,
+      pointerId: null,
+      startY: 0,
+      moved: false,
+      lastSlot: 0,
+      lastIndex: -1,
+    };
+
+    if (wasMoved && shouldCommit) {
+      const targetItem = MOBILE_DRAWER_ITEMS[targetIdx];
+      setDrawerDragSlot(null);
+      setPreviewPage(null);
+      if (targetItem) {
+        handleMobileNavSelect(targetItem.id);
+      }
+    } else {
+      setDrawerDragSlot(null);
+      setPreviewPage(null);
+    }
+  };
+
+  const drawerActiveIndex = MOBILE_DRAWER_ITEMS.findIndex((item) => item.id === currentView);
+  const isDrawerDragging = drawerDragSlot !== null;
+  const drawerVisualSlot = isDrawerDragging ? drawerDragSlot : drawerActiveIndex;
+  const drawerHighlightedIndex =
+    drawerVisualSlot >= 0
+      ? Math.max(0, Math.min(MOBILE_DRAWER_LAST_INDEX, Math.round(drawerVisualSlot)))
+      : -1;
+  const showDrawerCapsule = drawerVisualSlot >= 0;
 
   return (
     <MotionConfig reducedMotion="user">
@@ -419,52 +562,99 @@ export default function App() {
             </button>
           </div>
 
-          {/* Menu Items (sized dynamically to stay clear of the peeking site card) */}
+          {/* Touch-Slide Menu Track (slides capsule + live previews right card) */}
           <nav
+            ref={drawerTrackRef}
             aria-label="Mobile navigation"
-            className="mt-mobile-drawer-inner my-auto flex flex-col gap-1.5"
+            onPointerDown={handleDrawerPointerDown}
+            onPointerMove={handleDrawerPointerMove}
+            onPointerUp={(e) => finishDrawerDrag(e, true)}
+            onPointerCancel={(e) => finishDrawerDrag(e, false)}
+            style={{ touchAction: 'none', WebkitTouchCallout: 'none' }}
+            className="mt-mobile-drawer-inner relative my-auto flex select-none flex-col"
           >
-            {mobileNavItems.map(({ id, label, Icon }) => {
-              const isActive = currentView === id;
+            {/* Idle gold backing aligned strictly to slot 6 (Register) */}
+            <div
+              aria-hidden="true"
+              style={{ height: `calc(100% / ${MOBILE_DRAWER_ITEMS.length})` }}
+              className="pointer-events-none absolute inset-x-0 bottom-0 z-0 py-1"
+            >
+              <div
+                style={DRAWER_REGISTER_IDLE_STYLE}
+                className="h-full w-full rounded-[12px] border border-[#F3D991]/55"
+              />
+            </div>
+
+            {/* Subtle top hairline separating Register slot visually */}
+            <div
+              aria-hidden="true"
+              style={{ top: `calc(${MOBILE_DRAWER_LAST_INDEX} * 100% / ${MOBILE_DRAWER_ITEMS.length})` }}
+              className="pointer-events-none absolute inset-x-2 z-0 h-px bg-[#E8C56E]/25"
+            />
+
+            {/* Single sliding active enamel capsule */}
+            {showDrawerCapsule && (
+              <div
+                aria-hidden="true"
+                style={{
+                  height: `calc(100% / ${MOBILE_DRAWER_ITEMS.length})`,
+                  transform: `translate3d(0, ${drawerVisualSlot * 100}%, 0) scale(${isDrawerDragging ? 1.025 : 1})`,
+                  transition: isDrawerDragging
+                    ? 'none'
+                    : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
+                }}
+                className="pointer-events-none absolute inset-x-0 top-0 z-10 py-1 will-change-transform"
+              >
+                <div
+                  style={DRAWER_CAPSULE_STYLE}
+                  className="h-full w-full rounded-[12px] border border-[#C9A24A]/70"
+                />
+              </div>
+            )}
+
+            {MOBILE_DRAWER_ITEMS.map(({ id, label, Icon }, index) => {
+              const isRegister = id === 'register';
+              const isHighlighted = index === drawerHighlightedIndex;
+              const isCurrent = currentView === id;
               return (
-                <button
-                  key={id}
-                  type="button"
-                  tabIndex={mobileMenuOpen ? 0 : -1}
-                  aria-current={isActive ? 'page' : undefined}
-                  onClick={() => handleMobileNavSelect(id)}
-                  className={`ui-transition flex min-h-[44px] w-full items-center gap-3 rounded-[12px] px-3 py-2 text-left text-[15.5px] font-semibold cursor-pointer ${
-                    isActive
-                      ? 'bg-[#3B0A10] text-[#F4D160] border border-[#C9A24A]/45'
-                      : 'text-[#F5EEDB] hover:bg-[#5E141B] hover:text-[#F4D160]'
-                  }`}
-                >
-                  <Icon
-                    className={`h-[19px] w-[19px] shrink-0 ${isActive ? 'text-[#F4D160]' : 'text-[#F5EEDB]/85'}`}
-                    strokeWidth={1.8}
-                    aria-hidden="true"
-                  />
-                  <span className="truncate">{label}</span>
-                </button>
+                <div key={id} className="relative z-20 h-[56px] py-1">
+                  <button
+                    type="button"
+                    tabIndex={mobileMenuOpen ? 0 : -1}
+                    aria-current={isCurrent ? 'page' : undefined}
+                    onClick={(e) => {
+                      if (drawerSuppressClickRef.current) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        drawerSuppressClickRef.current = false;
+                        return;
+                      }
+                      handleMobileNavSelect(id);
+                    }}
+                    className={`no-depth flex h-full w-full items-center gap-3 rounded-[12px] px-3.5 text-left text-[15.5px] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[#C9A24A] cursor-pointer ${
+                      isHighlighted
+                        ? 'font-bold text-[#F4D160]'
+                        : isRegister
+                          ? 'font-bold text-[#1C1108]'
+                          : 'font-semibold text-[#F5EEDB] bg-[#5E141B]/40 hover:text-[#F4D160]'
+                    }`}
+                  >
+                    <Icon
+                      className={`h-[19px] w-[19px] shrink-0 ${
+                        isHighlighted
+                          ? 'text-[#F4D160]'
+                          : isRegister
+                            ? 'text-[#1C1108]'
+                            : 'text-[#F5EEDB]/85'
+                      }`}
+                      strokeWidth={isHighlighted ? 2.15 : isRegister ? 1.95 : 1.8}
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{label}</span>
+                  </button>
+                </div>
               );
             })}
-
-            <div className="my-2 h-px w-full bg-[#E8C56E]/25" aria-hidden="true" />
-
-            <button
-              type="button"
-              tabIndex={mobileMenuOpen ? 0 : -1}
-              aria-current={currentView === 'register' ? 'page' : undefined}
-              onClick={() => handleMobileNavSelect('register')}
-              className={`ui-transition flex min-h-[44px] w-full items-center gap-3 rounded-[12px] border px-3 py-2 text-left text-[15.5px] font-bold cursor-pointer ${
-                currentView === 'register'
-                  ? 'border-[#FAF1DC] bg-[#E8C56E] text-[#1C1108]'
-                  : 'border-[#F3D991]/50 bg-[#C9A24A] text-[#1C1108] hover:bg-[#DDB963]'
-              }`}
-            >
-              <UserCheck className="h-[19px] w-[19px] shrink-0" strokeWidth={1.9} aria-hidden="true" />
-              <span className="truncate">Register</span>
-            </button>
           </nav>
 
           {/* Bottom Caption */}
@@ -498,7 +688,11 @@ export default function App() {
 
         <div
           className="flex min-h-screen flex-1 flex-col"
-          style={mobileMenuLocked ? { transform: `translateY(-${savedScrollY}px)` } : undefined}
+          style={
+            mobileMenuLocked
+              ? { transform: `translateY(-${isPreviewingOther ? 0 : savedScrollY}px)` }
+              : undefined
+          }
         >
         {/* 1. Institutional Header */}
         <InstitutionalHeader />
@@ -511,7 +705,7 @@ export default function App() {
 
         <main className="flex-1 flex flex-col">
           {/* HOME PAGE */}
-          {currentView === 'home' && (
+          {displayedView === 'home' && (
             <>
               <Hero onRegisterClick={goToRegister} />
 
@@ -576,7 +770,7 @@ export default function App() {
           )}
 
           {/* EVENTS PAGE */}
-          {currentView === 'events' && (
+          {displayedView === 'events' && (
             <section id="events" className="bg-parchment-textured flex-1 py-12 text-[#241914] sm:py-14 lg:py-20">
               <div className="site-container">
                 <motion.div
@@ -725,7 +919,7 @@ export default function App() {
           )}
 
           {/* ABOUT PAGE */}
-          {currentView === 'about' && (
+          {displayedView === 'about' && (
             <section id="about" className="bg-royal-night flex-1 py-12 text-[#F5EEDB] sm:py-16 lg:py-24">
               <div className="site-container">
                 <motion.div
@@ -858,10 +1052,10 @@ export default function App() {
           )}
 
           {/* GALLERY PAGE */}
-          {currentView === 'gallery' && <GallerySection />}
+          {displayedView === 'gallery' && <GallerySection />}
 
           {/* REGISTER PAGE */}
-          {currentView === 'register' && (
+          {displayedView === 'register' && (
             <RegistrationForm
               events={events}
               preselectedEventId={preselectedEventId}
@@ -873,7 +1067,7 @@ export default function App() {
           )}
 
           {/* CONTACT PAGE */}
-          {currentView === 'contact' && (
+          {displayedView === 'contact' && (
             <section id="contact" className="bg-parchment-textured flex-1 py-12 text-[#241914] sm:py-16 lg:py-24">
               <div className="site-container">
                 <motion.div
@@ -1086,7 +1280,7 @@ export default function App() {
         </div>
 
         {/* Mobile-Only Floating Pill Dock (< 768px; slides with the app card) */}
-        <MobileDock activePage={currentView} onRegisterClick={goToRegister} />
+        <MobileDock activePage={displayedView} onRegisterClick={goToRegister} />
       </div>
 
       {/* Desktop-Only macOS-Style Floating Dock (>= 768px) */}
