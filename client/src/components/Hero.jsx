@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Calendar, MapPin } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { pageHref } from '../utils/routes';
 
 function ConclaveCrestShowcase() {
   const [flipCount, setFlipCount] = useState(0);
@@ -222,7 +223,7 @@ export default function Hero({ onRegisterClick }) {
             </motion.button>
 
             <motion.a
-              href="#events"
+              href={pageHref('events')}
               whileHover={{ y: -2, scale: 1.03 }}
               whileTap={{ scale: 0.97 }}
               className="btn-depth ui-transition inline-flex h-12 items-center justify-center rounded-[5px] border border-[#C9A24A] bg-[#F4EBDA] px-4 text-[14.5px] font-semibold text-[#4E1017] hover:bg-[#FFF9ED] sm:h-11 sm:px-6 sm:text-[15px]"

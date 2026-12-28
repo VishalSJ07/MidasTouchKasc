@@ -82,47 +82,6 @@ fn ScrollCylinder(is_top: bool, unrolled: RwSignal<bool>) -> impl IntoView {
 }
 
 #[component]
-fn WaxSealStamp(unrolled: RwSignal<bool>) -> impl IntoView {
-    view! {
-        <svg
-            viewBox="0 0 88 88"
-            aria-hidden="true"
-            class=move || {
-                let anim = if unrolled.get() { "mt-wax-stamp" } else { "opacity-0" };
-                format!("{anim} h-12 w-12 shrink-0 select-none drop-shadow-[0_3px_6px_rgba(38,10,12,0.45)] transition-transform hover:-rotate-6 hover:scale-105 sm:h-[72px] sm:w-[72px]")
-            }
-        >
-            <defs>
-                <radialGradient id="waxGrad" cx="38%" cy="35%" r="65%">
-                    <stop offset="0%" stop-color="#A8242F" />
-                    <stop offset="70%" stop-color="#77141E" />
-                    <stop offset="100%" stop-color="#4F0B12" />
-                </radialGradient>
-            </defs>
-            <path
-                d="M44 4 L51 8 L59 6 L63 13 L71 14 L73 22 L80 26 L78 34 L84 40 L79 47 L82 55 L75 60 L75 68 L67 70 L64 78 L56 76 L51 83 L44 79 L37 83 L32 76 L24 78 L21 70 L13 68 L13 60 L6 55 L9 47 L4 40 L10 34 L8 26 L15 22 L17 14 L25 13 L29 6 L37 8 Z"
-                fill="url(#waxGrad)"
-                stroke="#46090F"
-                stroke-width="1.5"
-            />
-            <circle cx="44" cy="44" r="27" fill="none" stroke="#D5AE58" stroke-width="1.5" opacity="0.85" />
-            <circle cx="44" cy="44" r="23" fill="none" stroke="#3E080D" stroke-width="1" opacity="0.55" />
-            <text
-                x="44"
-                y="52"
-                text-anchor="middle"
-                fill="#F4E2B5"
-                font-size="24"
-                font-weight="700"
-                style="font-family: 'Playfair Display', 'Lora', Georgia, serif;"
-            >
-                "MT"
-            </text>
-        </svg>
-    }
-}
-
-#[component]
 pub fn RegistrationForm(
     events: RwSignal<Vec<EventRecord>>,
     preselected_event_id: RwSignal<Option<String>>,
@@ -916,16 +875,16 @@ pub fn RegistrationForm(
                                         {render_err("acceptedRules")}
                                     </div>
 
-                                    // Submit + Wax Seal
-                                    <div class="flex items-center justify-between gap-3 pt-2 sm:gap-4">
+                                    // Submit
+                                    <div class="pt-2">
                                         <button
                                             type="submit"
                                             disabled=move || loading.get() || events.get().is_empty()
                                             class=move || {
                                                 if events.get().is_empty() {
-                                                    "ui-transition inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-[5px] border border-[#B4A075] bg-[#D6C59E] px-4 text-[14.5px] font-semibold whitespace-nowrap text-[#4C3D2E] cursor-not-allowed sm:px-6 sm:text-[16px]"
+                                                    "ui-transition inline-flex h-12 w-full items-center justify-center gap-2 rounded-[5px] border border-[#B4A075] bg-[#D6C59E] px-4 text-[14.5px] font-semibold whitespace-nowrap text-[#4C3D2E] cursor-not-allowed sm:px-6 sm:text-[16px]"
                                                 } else {
-                                                    "ui-transition mt-btn-hover inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-[5px] border border-[#C9A24A] bg-[#7D1822] px-4 text-[14.5px] font-semibold whitespace-nowrap text-[#FAF1DC] hover:bg-[#961D29] cursor-pointer disabled:opacity-70 sm:px-6 sm:text-[16px]"
+                                                    "ui-transition mt-btn-hover inline-flex h-12 w-full items-center justify-center gap-2 rounded-[5px] border border-[#C9A24A] bg-[#7D1822] px-4 text-[14.5px] font-semibold whitespace-nowrap text-[#FAF1DC] hover:bg-[#961D29] cursor-pointer disabled:opacity-70 sm:px-6 sm:text-[16px]"
                                                 }
                                             }
                                         >
@@ -937,8 +896,6 @@ pub fn RegistrationForm(
                                                 <span>"Submitting registration..."</span>
                                             </Show>
                                         </button>
-
-                                        <WaxSealStamp unrolled=unrolled />
                                     </div>
                                 </form>
                             </div>

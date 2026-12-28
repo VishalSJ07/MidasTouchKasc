@@ -7,12 +7,12 @@ use std::time::Duration;
 use web_sys::{MouseEvent, PointerEvent};
 
 const DOCK_ITEMS: &[(&str, &str, &str)] = &[
-    ("home", "#home", "Home"),
-    ("events", "#events", "Events"),
-    ("about", "#about", "About"),
-    ("gallery", "#gallery", "Gallery"),
-    ("contact", "#contact", "Contact"),
-    ("register", "#register", "Register"),
+    ("home", "/", "Home"),
+    ("events", "/events", "Events"),
+    ("about", "/about", "About"),
+    ("gallery", "/gallery", "Gallery"),
+    ("contact", "/contact", "Contact"),
+    ("register", "/register", "Register"),
 ];
 
 const LAST_INDEX: f64 = 5.0;
@@ -35,34 +35,40 @@ fn render_mobile_icon(id: &'static str, highlighted: bool) -> impl IntoView {
     }
 }
 
-fn slot_from_client_x(track_ref: NodeRef<html::Div>, client_x: i32) -> f64 {
-    let Some(el) = track_ref.get_untracked() else {
-        return 0.0;
-    };
-    let rect = el.get_bounding_client_rect();
-    if rect.width() <= 0.0 {
+fn slot_from_rect(client_x: i32, rect_left: f64, rect_width: f64) -> f64 {
+    if rect_width <= 0.0 {
         return 0.0;
     }
-    let slot_width = rect.width() / (DOCK_ITEMS.len() as f64);
-    let raw = (client_x as f64 - rect.left()) / slot_width - 0.5;
+    let slot_width = rect_width / (DOCK_ITEMS.len() as f64);
+    let raw = (client_x as f64 - rect_left) / slot_width - 0.5;
     raw.clamp(0.0, LAST_INDEX)
 }
 
-fn apply_capsule_transform(capsule_ref: NodeRef<html::Span>, slot: f64, dragging: bool) {
+fn apply_capsule_drag(capsule_ref: NodeRef<html::Span>, slot: f64) {
     let Some(el) = capsule_ref.get_untracked() else {
         return;
     };
     let style = web_sys::HtmlElement::style(&el);
-    let transition = if dragging {
-        "none"
-    } else {
-        "transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease"
-    };
-    let scale = if dragging { "1.06" } else { "1" };
-    let _ = style.set_property("transition", transition);
+    let _ = style.set_property("opacity", "1");
     let _ = style.set_property(
         "transform",
-        &format!("translate3d({}%, 0, 0) scale({scale})", slot * 100.0),
+        &format!("translate3d({}%, 0, 0) scale(1.05)", slot * 100.0),
+    );
+}
+
+fn snap_capsule_to_slot(capsule_ref: NodeRef<html::Span>, slot: f64, visible: bool) {
+    let Some(el) = capsule_ref.get_untracked() else {
+        return;
+    };
+    let style = web_sys::HtmlElement::style(&el);
+    let _ = style.set_property(
+        "transition",
+        "transform 180ms cubic-bezier(0.2, 0.9, 0.25, 1), opacity 140ms ease",
+    );
+    let _ = style.set_property("opacity", if visible { "1" } else { "0" });
+    let _ = style.set_property(
+        "transform",
+        &format!("translate3d({}%, 0, 0) scale(1)", slot * 100.0),
     );
 }
 
@@ -82,6 +88,8 @@ pub fn MobileDock(
     let drag_active = StoredValue::new(false);
     let drag_pointer_id = StoredValue::new(0i32);
     let drag_start_x = StoredValue::new(0i32);
+    let drag_rect_left = StoredValue::new(0.0f64);
+    let drag_rect_width = StoredValue::new(0.0f64);
     let drag_moved = StoredValue::new(false);
     let drag_last_slot = StoredValue::new(0.0f64);
     let drag_last_idx = StoredValue::new(-1i32);
@@ -94,6 +102,14 @@ pub fn MobileDock(
     };
 
     let highlighted_index = move || drag_highlight.get().or_else(active_index);
+
+    Effect::new(move |_| {
+        let cur_idx = active_index();
+        if drag_active.get_value() && drag_moved.get_value() {
+            return;
+        }
+        snap_capsule_to_slot(capsule_ref, cur_idx.unwrap_or(0) as f64, cur_idx.is_some());
+    });
 
     let navigate_to_index = move |idx: usize| {
         let Some((id, href, _)) = DOCK_ITEMS.get(idx).copied() else {
@@ -111,9 +127,17 @@ pub fn MobileDock(
             return;
         }
         if let Some(win) = web_sys::window() {
-            let loc = win.location();
-            if loc.hash().unwrap_or_default() != href {
-                let _ = loc.set_hash(href);
+            if win.location().pathname().unwrap_or_default() != href {
+                if let Ok(hist) = win.history() {
+                    let _ = hist.push_state_with_url(
+                        &wasm_bindgen::JsValue::NULL,
+                        "",
+                        Some(href),
+                    );
+                    if let Ok(ev) = web_sys::Event::new("popstate") {
+                        let _ = win.dispatch_event(&ev);
+                    }
+                }
             }
         }
     };
@@ -122,11 +146,17 @@ pub fn MobileDock(
         if ev.pointer_type() == "mouse" && ev.button() != 0 {
             return;
         }
+        let Some(track) = track_ref.get_untracked() else {
+            return;
+        };
+        let rect = track.get_bounding_client_rect();
         suppress_click.set_value(false);
-        let init = slot_from_client_x(track_ref, ev.client_x());
+        let init = slot_from_rect(ev.client_x(), rect.left(), rect.width());
         drag_active.set_value(true);
         drag_pointer_id.set_value(ev.pointer_id());
         drag_start_x.set_value(ev.client_x());
+        drag_rect_left.set_value(rect.left());
+        drag_rect_width.set_value(rect.width());
         drag_moved.set_value(false);
         drag_last_slot.set_value(init);
         drag_last_idx.set_value(init.round() as i32);
@@ -136,30 +166,43 @@ pub fn MobileDock(
         if !drag_active.get_value() || drag_pointer_id.get_value() != ev.pointer_id() {
             return;
         }
-        let dx = (ev.client_x() - drag_start_x.get_value()).abs();
+        let next = slot_from_rect(
+            ev.client_x(),
+            drag_rect_left.get_value(),
+            drag_rect_width.get_value(),
+        );
+        let next_idx = next.round().clamp(0.0, LAST_INDEX) as usize;
         if !drag_moved.get_value() {
-            if dx < 6 {
+            if (ev.client_x() - drag_start_x.get_value()).abs() < 3 {
                 return;
             }
             drag_moved.set_value(true);
+            drag_last_slot.set_value(next);
+            drag_last_idx.set_value(next_idx as i32);
             suppress_click.set_value(true);
             if let Some(el) = track_ref.get_untracked() {
                 let _ = el.set_pointer_capture(ev.pointer_id());
             }
-            let init_idx = drag_last_idx.get_value().clamp(0, 5) as usize;
-            drag_highlight.set(Some(init_idx));
+            if let Some(cap) = capsule_ref.get_untracked() {
+                let _ = web_sys::HtmlElement::style(&cap).set_property("transition", "none");
+            }
+            apply_capsule_drag(capsule_ref, next);
+            drag_highlight.set(Some(next_idx));
             if let Some(cb) = on_switch_start {
                 let cur = active_page.get_untracked();
                 let start_slot = DOCK_ITEMS
                     .iter()
                     .position(|(id, _, _)| *id == cur)
                     .map(|i| i as f64)
-                    .unwrap_or_else(|| drag_last_slot.get_value());
+                    .unwrap_or(next);
                 cb.run(start_slot);
+            } else if let Some(cb) = on_preview_change {
+                if let Some((id, _, _)) = DOCK_ITEMS.get(next_idx).copied() {
+                    cb.run((Some(id), false));
+                }
             }
+            return;
         }
-        let next = slot_from_client_x(track_ref, ev.client_x());
-        let next_idx = next.round().clamp(0.0, LAST_INDEX) as usize;
         drag_last_slot.set_value(next);
 
         if !raf_pending.get_value() {
@@ -168,7 +211,7 @@ pub fn MobileDock(
                 raf_pending.set_value(false);
                 if drag_active.get_value() && drag_moved.get_value() {
                     let s = drag_last_slot.get_value();
-                    apply_capsule_transform(capsule_ref, s, true);
+                    apply_capsule_drag(capsule_ref, s);
                     if let Some(cb) = on_switch_move {
                         cb.run(s);
                     }
@@ -211,13 +254,16 @@ pub fn MobileDock(
             let target_id = DOCK_ITEMS.get(target_idx).map(|(id, _, _)| *id);
             let will_navigate = commit
                 && target_id.is_some_and(|id| active_page.get_untracked() != id);
+            let cur_pos = {
+                let cur = active_page.get_untracked();
+                DOCK_ITEMS.iter().position(|(id, _, _)| *id == cur)
+            };
             let rest_idx = if will_navigate {
                 target_idx
             } else {
-                let cur = active_page.get_untracked();
-                DOCK_ITEMS.iter().position(|(id, _, _)| *id == cur).unwrap_or(0)
+                cur_pos.unwrap_or(0)
             };
-            apply_capsule_transform(capsule_ref, rest_idx as f64, false);
+            snap_capsule_to_slot(capsule_ref, rest_idx as f64, will_navigate || cur_pos.is_some());
             drag_highlight.set(None);
             if let Some(cb) = on_switch_end {
                 cb.run((rest_idx, commit));
@@ -256,7 +302,8 @@ pub fn MobileDock(
                     on:pointermove=on_pointer_move
                     on:pointerup=move |ev| finish_drag(ev, true)
                     on:pointercancel=move |ev| finish_drag(ev, false)
-                    style="touch-action: none;"
+                    on:lostpointercapture=move |ev| finish_drag(ev, false)
+                    style="touch-action: none; overscroll-behavior: contain;"
                     class="relative grid h-[46px] w-full grid-cols-6 items-stretch"
                 >
                     // Idle gold backing strictly aligned to slot 6 (Register)
@@ -270,16 +317,7 @@ pub fn MobileDock(
                     <span
                         node_ref=capsule_ref
                         aria-hidden="true"
-                        style=move || {
-                            let cur_idx = active_index();
-                            let visible = drag_highlight.get().is_some() || cur_idx.is_some();
-                            let opacity = if visible { "1" } else { "0" };
-                            let slot = cur_idx.unwrap_or(0) as f64;
-                            format!(
-                                "width: calc(100% / 6); opacity: {opacity}; backface-visibility: hidden; background: linear-gradient(165deg, #8F1F29 0%, #581017 100%); box-shadow: 0 4px 10px rgba(88,16,23,0.34), inset 0 1px 0 rgba(255,242,208,0.35); transform: translate3d({}%, 0, 0) scale(1); transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;",
-                                slot * 100.0
-                            )
-                        }
+                        style="width: calc(100% / 6); opacity: 0; backface-visibility: hidden; background: linear-gradient(165deg, #8F1F29 0%, #581017 100%); box-shadow: 0 4px 10px rgba(88,16,23,0.34), inset 0 1px 0 rgba(255,242,208,0.35);"
                         class="pointer-events-none absolute inset-y-0 left-0 z-10 rounded-full border border-[#C9A24A] will-change-transform"
                     />
 
@@ -320,7 +358,7 @@ pub fn MobileDock(
                             };
                             let item_class = move || {
                                 let hi = highlighted_index() == Some(index);
-                                let base = "no-depth relative z-20 flex h-full w-full flex-col items-center justify-center gap-0.5 rounded-full outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[#C9A24A]";
+                                let base = "no-depth relative z-20 flex h-full w-full flex-col items-center justify-center gap-0.5 rounded-full outline-none transition-colors duration-75 focus-visible:ring-2 focus-visible:ring-[#C9A24A]";
                                 if hi {
                                     format!("{base} text-[#FAF1DC]")
                                 } else if is_register {

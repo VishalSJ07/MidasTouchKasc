@@ -7,9 +7,10 @@ use crate::components::delegate_pass_modal::DelegatePassModal;
 use crate::components::edit_event_modal::{EditEventModal, SavedEventPayload};
 use crate::icons::{
     IconAlertCircle, IconAlertTriangle, IconArrowLeft, IconCalendar, IconCheckCircle2,
-    IconChevronDown, IconChevronUp, IconDownload, IconEdit, IconEye, IconEyeOff,
-    IconFileSpreadsheet, IconLoader2, IconLock, IconMapPin, IconPlus, IconRefreshCw, IconSearch,
-    IconTrash2, IconTrophy, IconUsers, IconX,
+    IconChevronDown, IconChevronUp, IconDownload, IconEdit, IconExternalLink, IconEye, IconEyeOff,
+    IconFileSpreadsheet, IconFileText, IconLayoutGrid, IconLoader2, IconLock, IconLogOut,
+    IconMapPin, IconMenu, IconPlus, IconRefreshCw, IconSearch, IconTrash2, IconTrophy, IconUsers,
+    IconX,
 };
 use crate::models::{
     BasicApiResponse, DashboardStats, EventRecord, EventsResponse, ExportSheetIndexItem,
@@ -65,6 +66,263 @@ fn StatusBadge(status: &'static str) -> impl IntoView {
     }
 }
 
+const SIDEBAR_ITEMS: &[(&str, &str)] = &[
+    ("dashboard", "Dashboard"),
+    ("events", "Events"),
+    ("registrations", "Registrations"),
+    ("exports", "Exports"),
+];
+
+const SIDEBAR_LAST_INDEX: f64 = 3.0;
+
+#[component]
+fn AdminSidebarNav(
+    active_tab: RwSignal<String>,
+    preview_tab: RwSignal<Option<String>>,
+    aria_label: &'static str,
+    #[prop(optional)] on_select_done: Option<Callback<()>>,
+) -> impl IntoView {
+    let track_ref: NodeRef<leptos::html::Nav> = NodeRef::new();
+    let capsule_ref: NodeRef<leptos::html::Div> = NodeRef::new();
+    let drag_highlight = RwSignal::new(Option::<usize>::None);
+    let drag_active = StoredValue::new(false);
+    let drag_pointer_id = StoredValue::new(0i32);
+    let drag_start_y = StoredValue::new(0i32);
+    let drag_rect_top = StoredValue::new(0.0f64);
+    let drag_rect_height = StoredValue::new(0.0f64);
+    let drag_moved = StoredValue::new(false);
+    let drag_last_slot = StoredValue::new(0.0f64);
+    let drag_last_idx = StoredValue::new(-1i32);
+    let raf_pending = StoredValue::new(false);
+    let suppress_click = StoredValue::new(false);
+
+    let active_index = move || {
+        let cur = active_tab.get();
+        SIDEBAR_ITEMS.iter().position(|(id, _)| *id == cur).unwrap_or(0)
+    };
+    let highlighted_index = move || drag_highlight.get().unwrap_or_else(active_index);
+
+    let apply_capsule_drag = move |slot: f64| {
+        let Some(el) = capsule_ref.get_untracked() else {
+            return;
+        };
+        let style = web_sys::HtmlElement::style(&el);
+        let _ = style.set_property(
+            "transform",
+            &format!("translate3d(0, {}%, 0) scale(1.02)", slot * 100.0),
+        );
+    };
+
+    let snap_capsule = move |slot: f64| {
+        let Some(el) = capsule_ref.get_untracked() else {
+            return;
+        };
+        let style = web_sys::HtmlElement::style(&el);
+        let _ = style.set_property(
+            "transition",
+            "transform 180ms cubic-bezier(0.2, 0.9, 0.25, 1)",
+        );
+        let _ = style.set_property(
+            "transform",
+            &format!("translate3d(0, {}%, 0) scale(1)", slot * 100.0),
+        );
+    };
+
+    Effect::new(move |_| {
+        let slot = active_index() as f64;
+        if drag_active.get_value() && drag_moved.get_value() {
+            return;
+        }
+        snap_capsule(slot);
+    });
+
+    let on_pointer_down = move |ev: web_sys::PointerEvent| {
+        if ev.pointer_type() == "mouse" && ev.button() != 0 {
+            return;
+        }
+        let Some(track) = track_ref.get_untracked() else {
+            return;
+        };
+        let rect = track.get_bounding_client_rect();
+        suppress_click.set_value(false);
+        let slot_h = rect.height() / (SIDEBAR_ITEMS.len() as f64);
+        let init = if slot_h > 0.0 {
+            ((ev.client_y() as f64 - rect.top()) / slot_h - 0.5).clamp(0.0, SIDEBAR_LAST_INDEX)
+        } else {
+            0.0
+        };
+        drag_active.set_value(true);
+        drag_pointer_id.set_value(ev.pointer_id());
+        drag_start_y.set_value(ev.client_y());
+        drag_rect_top.set_value(rect.top());
+        drag_rect_height.set_value(rect.height());
+        drag_moved.set_value(false);
+        drag_last_slot.set_value(init);
+        drag_last_idx.set_value(init.round() as i32);
+    };
+
+    let on_pointer_move = move |ev: web_sys::PointerEvent| {
+        if !drag_active.get_value() || drag_pointer_id.get_value() != ev.pointer_id() {
+            return;
+        }
+        let slot_h = drag_rect_height.get_value() / (SIDEBAR_ITEMS.len() as f64);
+        let next = if slot_h > 0.0 {
+            ((ev.client_y() as f64 - drag_rect_top.get_value()) / slot_h - 0.5)
+                .clamp(0.0, SIDEBAR_LAST_INDEX)
+        } else {
+            0.0
+        };
+        let next_idx = next.round().clamp(0.0, SIDEBAR_LAST_INDEX) as usize;
+        if !drag_moved.get_value() {
+            if (ev.client_y() - drag_start_y.get_value()).abs() < 3 {
+                return;
+            }
+            drag_moved.set_value(true);
+            drag_last_slot.set_value(next);
+            drag_last_idx.set_value(next_idx as i32);
+            suppress_click.set_value(true);
+            if let Some(el) = track_ref.get_untracked() {
+                let _ = el.set_pointer_capture(ev.pointer_id());
+            }
+            if let Some(cap) = capsule_ref.get_untracked() {
+                let _ = web_sys::HtmlElement::style(&cap).set_property("transition", "none");
+            }
+            apply_capsule_drag(next);
+            drag_highlight.set(Some(next_idx));
+            if let Some((id, _)) = SIDEBAR_ITEMS.get(next_idx) {
+                preview_tab.set(Some((*id).to_string()));
+            }
+            return;
+        }
+        drag_last_slot.set_value(next);
+
+        if !raf_pending.get_value() {
+            raf_pending.set_value(true);
+            request_animation_frame(move || {
+                raf_pending.set_value(false);
+                if drag_active.get_value() && drag_moved.get_value() {
+                    apply_capsule_drag(drag_last_slot.get_value());
+                }
+            });
+        }
+
+        if drag_last_idx.get_value() != next_idx as i32 {
+            drag_last_idx.set_value(next_idx as i32);
+            drag_highlight.set(Some(next_idx));
+            if let Some((id, _)) = SIDEBAR_ITEMS.get(next_idx) {
+                preview_tab.set(Some((*id).to_string()));
+            }
+        }
+    };
+
+    let finish_drag = move |ev: web_sys::PointerEvent, commit: bool| {
+        if !drag_active.get_value() || drag_pointer_id.get_value() != ev.pointer_id() {
+            return;
+        }
+        let was_moved = drag_moved.get_value();
+        let target_idx = drag_last_slot.get_value().round().clamp(0.0, SIDEBAR_LAST_INDEX) as usize;
+        if was_moved {
+            if let Some(el) = track_ref.get_untracked() {
+                let _ = el.release_pointer_capture(ev.pointer_id());
+            }
+            set_timeout(
+                move || suppress_click.set_value(false),
+                Duration::from_millis(0),
+            );
+        }
+        drag_active.set_value(false);
+        drag_moved.set_value(false);
+        drag_last_idx.set_value(-1);
+
+        if was_moved {
+            let cur_idx = {
+                let cur = active_tab.get_untracked();
+                SIDEBAR_ITEMS.iter().position(|(id, _)| *id == cur).unwrap_or(0)
+            };
+            snap_capsule(if commit { target_idx } else { cur_idx } as f64);
+            drag_highlight.set(None);
+            preview_tab.set(None);
+            if commit {
+                if let Some((id, _)) = SIDEBAR_ITEMS.get(target_idx) {
+                    active_tab.set((*id).to_string());
+                    if let Some(cb) = on_select_done {
+                        cb.run(());
+                    }
+                }
+            }
+        } else {
+            drag_highlight.set(None);
+        }
+    };
+
+    view! {
+        <nav
+            node_ref=track_ref
+            aria-label=aria_label
+            on:pointerdown=on_pointer_down
+            on:pointermove=on_pointer_move
+            on:pointerup=move |ev| finish_drag(ev, true)
+            on:pointercancel=move |ev| finish_drag(ev, false)
+            on:lostpointercapture=move |ev| finish_drag(ev, false)
+            style="touch-action: none; overscroll-behavior: contain; -webkit-touch-callout: none;"
+            class="relative flex select-none flex-col"
+        >
+            <div
+                node_ref=capsule_ref
+                aria-hidden="true"
+                style="height: calc(100% / 4); backface-visibility: hidden;"
+                class="pointer-events-none absolute inset-x-0 top-0 z-0 py-0.5 will-change-transform"
+            >
+                <div class="h-full w-full rounded-[10px] bg-[#7A1620] shadow-[0_4px_12px_rgba(122,22,32,0.28)]" />
+            </div>
+
+            {SIDEBAR_ITEMS
+                .iter()
+                .copied()
+                .enumerate()
+                .map(|(index, (id, label))| {
+                    view! {
+                        <div class="relative z-10 h-[44px] py-0.5">
+                            <button
+                                type="button"
+                                aria-current=move || (active_tab.get() == id).then_some("page")
+                                on:click=move |ev: web_sys::MouseEvent| {
+                                    if suppress_click.get_value() {
+                                        ev.prevent_default();
+                                        ev.stop_propagation();
+                                        suppress_click.set_value(false);
+                                        return;
+                                    }
+                                    preview_tab.set(None);
+                                    active_tab.set(id.to_string());
+                                    if let Some(cb) = on_select_done {
+                                        cb.run(());
+                                    }
+                                }
+                                class=move || {
+                                    if highlighted_index() == index {
+                                        "no-depth flex h-full w-full items-center gap-2.5 rounded-[10px] px-3 text-[13.5px] font-semibold text-[#FFFFFF] outline-none transition-colors duration-75 focus-visible:ring-2 focus-visible:ring-[#7A1620]/40 cursor-pointer"
+                                    } else {
+                                        "no-depth flex h-full w-full items-center gap-2.5 rounded-[10px] px-3 text-[13.5px] font-semibold text-[#3E3845] outline-none transition-colors duration-75 hover:bg-[#F3F1F8]/70 hover:text-[#1E1B26] focus-visible:ring-2 focus-visible:ring-[#7A1620]/40 cursor-pointer"
+                                    }
+                                }
+                            >
+                                {match id {
+                                    "dashboard" => view! { <IconLayoutGrid class="h-4 w-4 shrink-0" /> }.into_any(),
+                                    "events" => view! { <IconCalendar class="h-4 w-4 shrink-0" /> }.into_any(),
+                                    "registrations" => view! { <IconUsers class="h-4 w-4 shrink-0" /> }.into_any(),
+                                    _ => view! { <IconFileSpreadsheet class="h-4 w-4 shrink-0" /> }.into_any(),
+                                }}
+                                <span class="truncate">{label}</span>
+                            </button>
+                        </div>
+                    }
+                })
+                .collect_view()}
+        </nav>
+    }
+}
+
 #[component]
 pub fn AdminDashboard(on_back_to_site: Callback<()>) -> impl IntoView {
     let admin_token = RwSignal::new(get_admin_token());
@@ -75,7 +333,12 @@ pub fn AdminDashboard(on_back_to_site: Callback<()>) -> impl IntoView {
     let show_passcode = RwSignal::new(false);
     let auth_error = RwSignal::new(String::new());
 
-    let active_tab = RwSignal::new("events".to_string());
+    let active_tab = RwSignal::new("dashboard".to_string());
+    let preview_tab = RwSignal::new(Option::<String>::None);
+    let mobile_sidebar_open = RwSignal::new(false);
+    let displayed_tab = Signal::derive(move || {
+        preview_tab.get().unwrap_or_else(|| active_tab.get())
+    });
     let stats = RwSignal::new(Option::<DashboardStats>::None);
     let registrations = RwSignal::new(Vec::<RegistrationRecord>::new());
     let events = RwSignal::new(Vec::<EventRecord>::new());
@@ -275,14 +538,14 @@ pub fn AdminDashboard(on_back_to_site: Callback<()>) -> impl IntoView {
         });
     };
 
-    let on_logout = move |_| {
+    let on_logout = Callback::new(move |_: ()| {
         spawn_local(async move {
             let _ = fetch_text("/api/admin/logout", "POST", None, None, true).await;
         });
         clear_admin_session_storage();
         admin_token.set(String::new());
         is_authenticated.set(false);
-    };
+    });
 
     let download_file = move |url: String, fallback: String, key: String| {
         downloading_key.set(key);
@@ -582,7 +845,7 @@ pub fn AdminDashboard(on_back_to_site: Callback<()>) -> impl IntoView {
                                                     on:click=move |_| {
                                                         selected_event_filter.set(ev_id_view.clone());
                                                         search_query.set(String::new());
-                                                        active_tab.set("participants".to_string());
+                                                        active_tab.set("registrations".to_string());
                                                         scroll_to_top_smooth();
                                                     }
                                                     class="ui-transition inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-[8px] border border-[#D9C7AC] bg-[#FAF6EF] px-3 text-[13.5px] font-semibold text-[#4A2F1D] hover:border-[#7A1620] hover:bg-[#FCEEEF] hover:text-[#7A1620] cursor-pointer"
@@ -755,7 +1018,7 @@ pub fn AdminDashboard(on_back_to_site: Callback<()>) -> impl IntoView {
                         <button
                             type="button"
                             disabled=move || downloading_key.get() == "global-excel"
-                            on:click=move |_| download_file(build_filtered_export_url("/api/export/excel"), "Midas-Touch-27-Report.xls".into(), "global-excel".into())
+                            on:click=move |_| download_file(build_filtered_export_url("/api/export/excel"), "Midas-Touch-Report.xls".into(), "global-excel".into())
                             class="ui-transition inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-[8px] border border-[#C9971C] bg-[#F4D160] px-4 text-[13.5px] font-bold text-[#3D2605] hover:bg-[#E5B82E] disabled:opacity-60 cursor-pointer"
                         >
                             <Show
@@ -769,7 +1032,7 @@ pub fn AdminDashboard(on_back_to_site: Callback<()>) -> impl IntoView {
                         <button
                             type="button"
                             disabled=move || downloading_key.get() == "global-csv"
-                            on:click=move |_| download_file(build_filtered_export_url("/api/export"), "Midas-Touch-27-Registrations.csv".into(), "global-csv".into())
+                            on:click=move |_| download_file(build_filtered_export_url("/api/export"), "Midas-Touch-Registrations.csv".into(), "global-csv".into())
                             class="ui-transition inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-[8px] border border-[#D9C7AC] bg-[#FFFFFF] px-4 text-[13.5px] font-semibold text-[#4A2F1D] hover:border-[#7A1620] hover:text-[#7A1620] disabled:opacity-60 cursor-pointer"
                         >
                             <Show
@@ -1098,7 +1361,7 @@ pub fn AdminDashboard(on_back_to_site: Callback<()>) -> impl IntoView {
         <Show
             when=move || !checking_session.get()
             fallback=|| view! {
-                <div class="flex min-h-[100dvh] items-center justify-center bg-[#FAF6EF] p-4 text-[#5C3D2E]">
+                <div class="flex min-h-[100dvh] items-center justify-center bg-[#F6F5FA] p-4 text-[#555062]">
                     <div class="flex items-center gap-2.5 text-[14px] font-medium">
                         <IconLoader2 class="h-5 w-5 animate-spin text-[#7A1620]" />
                         <span>"Loading admin..."</span>
@@ -1109,9 +1372,9 @@ pub fn AdminDashboard(on_back_to_site: Callback<()>) -> impl IntoView {
             <Show
                 when=move || is_authenticated.get()
                 fallback=move || view! {
-                    <div class="flex min-h-[100dvh] items-center justify-center bg-[#FAF6EF] p-4">
-                        <div class="w-full max-w-sm overflow-hidden rounded-[14px] border border-[#DFCCB2] bg-[#FFFFFF] shadow-[0_18px_50px_rgba(46,28,17,0.12)]">
-                            <div class="h-1 w-full bg-gradient-to-r from-[#7A1620] via-[#D4A017] to-[#7A1620]" />
+                    <div class="flex min-h-[100dvh] items-center justify-center bg-[#F6F5FA] p-4">
+                        <div class="w-full max-w-sm overflow-hidden rounded-[14px] border border-[#E6E3EE] bg-[#FFFFFF] shadow-[0_12px_36px_rgba(24,18,38,0.08)]">
+                            <div class="h-1 w-full bg-[#7A1620]" />
                             <div class="p-6 sm:p-8">
                                 <div class="mb-6 flex flex-col items-center text-center">
                                     <img
@@ -1122,16 +1385,16 @@ pub fn AdminDashboard(on_back_to_site: Callback<()>) -> impl IntoView {
                                         decoding="async"
                                         class="h-14 w-14 rounded-full object-contain"
                                     />
-                                    <h1 class="font-royal-serif mt-3 text-[26px] font-bold leading-tight text-[#7A1620]">
+                                    <h1 class="mt-3 text-[22px] font-bold leading-tight text-[#1E1B26]">
                                         "Admin Sign In"
                                     </h1>
-                                    <p class="mt-0.5 text-[13px] text-[#7A5A46]">"Midas Touch"</p>
+                                    <p class="mt-0.5 text-[13px] text-[#6B6678]">"Midas Touch · Event panel"</p>
                                 </div>
 
                                 <Show when=move || !auth_error.get().is_empty()>
                                     <div
                                         role="alert"
-                                        class="mb-4 flex items-center gap-2 rounded-[8px] border border-[#7A1620]/30 bg-[#FCEEEF] p-3 text-[13px] font-medium text-[#7A1620]"
+                                        class="mb-4 flex items-center gap-2 rounded-[8px] border border-[#F0C6CA] bg-[#FEF2F3] p-3 text-[13px] font-medium text-[#A61B29]"
                                     >
                                         <IconAlertCircle class="h-4 w-4 shrink-0" />
                                         <span>{move || auth_error.get()}</span>
@@ -1140,25 +1403,25 @@ pub fn AdminDashboard(on_back_to_site: Callback<()>) -> impl IntoView {
 
                                 <form on:submit=on_login class="space-y-4">
                                     <div>
-                                        <label for="admin-passcode" class="mb-1.5 block text-[13px] font-semibold text-[#4A2F1D]">
+                                        <label for="admin-passcode" class="mb-1.5 block text-[13px] font-semibold text-[#312D3C]">
                                             "Passcode"
                                         </label>
                                         <div class="relative">
-                                            <IconLock class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#9B7E68]" />
+                                            <IconLock class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8C8798]" />
                                             <input
                                                 id="admin-passcode"
                                                 type=move || if show_passcode.get() { "text" } else { "password" }
                                                 prop:value=move || passcode.get()
                                                 on:input=move |ev| passcode.set(event_target_value(&ev))
                                                 placeholder="Enter passcode"
-                                                class="ui-transition w-full rounded-[8px] border border-[#D9C7AC] bg-[#FAF6EF] py-2.5 pl-9 pr-10 text-[15px] text-[#2E1C11] placeholder-[#9B7E68] outline-none focus:border-[#7A1620] focus:bg-[#FFFFFF] focus:ring-2 focus:ring-[#D4A017]/25"
+                                                class="ui-transition w-full rounded-[8px] border border-[#DDD9E6] bg-[#FAF9FC] py-2.5 pl-9 pr-10 text-[14.5px] text-[#1E1B26] placeholder-[#948FA0] outline-none focus:border-[#7A1620] focus:bg-[#FFFFFF] focus:ring-2 focus:ring-[#7A1620]/15"
                                                 autofocus=true
                                             />
                                             <button
                                                 type="button"
                                                 on:click=move |_| show_passcode.update(|v| *v = !*v)
                                                 aria-label=move || if show_passcode.get() { "Hide passcode" } else { "Show passcode" }
-                                                class="no-depth absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#7A5A46] hover:text-[#7A1620] cursor-pointer"
+                                                class="no-depth absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#6B6678] hover:text-[#7A1620] cursor-pointer"
                                             >
                                                 <Show
                                                     when=move || show_passcode.get()
@@ -1173,7 +1436,7 @@ pub fn AdminDashboard(on_back_to_site: Callback<()>) -> impl IntoView {
                                     <button
                                         type="submit"
                                         disabled=move || signing_in.get()
-                                        class="ui-transition inline-flex h-11 w-full items-center justify-center gap-2 rounded-[8px] bg-[#7A1620] text-[15px] font-semibold text-[#FFFFFF] hover:bg-[#961D29] disabled:opacity-60 cursor-pointer"
+                                        class="no-depth ui-transition inline-flex h-10 w-full items-center justify-center gap-2 rounded-[8px] bg-[#7A1620] text-[14.5px] font-semibold text-[#FFFFFF] hover:bg-[#921B27] disabled:opacity-60 cursor-pointer"
                                     >
                                         <Show
                                             when=move || signing_in.get()
@@ -1189,9 +1452,10 @@ pub fn AdminDashboard(on_back_to_site: Callback<()>) -> impl IntoView {
                                     <button
                                         type="button"
                                         on:click=move |_| on_back_to_site.run(())
-                                        class="no-depth ui-transition text-[13.5px] font-medium text-[#6B4A35] hover:text-[#7A1620] cursor-pointer"
+                                        class="no-depth ui-transition inline-flex items-center gap-1.5 text-[13px] font-medium text-[#6B6678] hover:text-[#7A1620] cursor-pointer"
                                     >
-                                        "← Back to website"
+                                        <IconArrowLeft class="h-3.5 w-3.5" />
+                                        <span>"Back to website"</span>
                                     </button>
                                 </div>
                             </div>
@@ -1199,44 +1463,173 @@ pub fn AdminDashboard(on_back_to_site: Callback<()>) -> impl IntoView {
                     </div>
                 }
             >
-                <div class="min-h-[100dvh] bg-[#FAF6EF] pb-16 text-[#2E1C11]">
-                    <header class="sticky top-0 z-30 border-b border-[#D4A017]/55 bg-[#6E141D] text-[#FFFFFF] shadow-sm">
-                        <div class="site-container flex h-15 items-center justify-between gap-3">
-                            <div class="flex min-w-0 items-center gap-2.5 sm:gap-3">
+                <div class="flex min-h-[100dvh] bg-[#F6F5FA] text-[#1E1B26]">
+                    // Desktop Left Fixed Sidebar
+                    <aside class="sticky top-0 hidden h-[100dvh] w-[240px] shrink-0 border-r border-[#E6E3EE] bg-[#FFFFFF] lg:block">
+                        <div class="flex h-full flex-col justify-between p-4">
+                            <div>
+                                <div class="mb-6 flex items-center gap-2.5 px-1">
+                                    <img
+                                        src="assets/midas-touch-logo.webp"
+                                        alt="Midas Touch"
+                                        width="38"
+                                        height="38"
+                                        decoding="async"
+                                        class="h-9.5 w-9.5 shrink-0 rounded-full object-contain"
+                                    />
+                                    <div class="min-w-0 leading-tight">
+                                        <p class="truncate text-[15px] font-bold text-[#1E1B26]">"Midas Touch"</p>
+                                        <p class="truncate text-[12px] text-[#6B6678]">"Event panel"</p>
+                                    </div>
+                                </div>
+
+                                <AdminSidebarNav
+                                    active_tab=active_tab
+                                    preview_tab=preview_tab
+                                    aria_label="Admin sidebar navigation"
+                                />
+                            </div>
+
+                            <div class="space-y-2 border-t border-[#F0EEF5] pt-4">
                                 <button
                                     type="button"
                                     on:click=move |_| on_back_to_site.run(())
-                                    class="ui-transition inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[7px] border border-[#9E4750] bg-[#550F16] px-2.5 text-[13px] font-semibold text-[#FFFFFF] hover:bg-[#440C12] cursor-pointer"
+                                    class="no-depth ui-transition flex h-10 w-full items-center justify-center gap-2 rounded-[10px] border border-[#DFDCE8] bg-[#FFFFFF] text-[13px] font-semibold text-[#7A1620] hover:bg-[#FAF9FC] cursor-pointer"
                                 >
-                                    <IconArrowLeft class="h-4 w-4" />
-                                    <span class="hidden sm:inline">"Site"</span>
+                                    <IconExternalLink class="h-4 w-4" />
+                                    <span>"View website"</span>
                                 </button>
-                                <div class="flex min-w-0 items-center gap-2">
-                                    <img
-                                        src="assets/midas-touch-logo.webp"
-                                        alt=""
-                                        width="30"
-                                        height="30"
-                                        decoding="async"
-                                        class="h-7.5 w-7.5 shrink-0 rounded-full object-contain"
-                                    />
-                                    <span class="font-royal-serif truncate text-[18px] font-bold sm:text-[20px]">
-                                        "Midas Touch"
-                                    </span>
-                                    <span class="hidden rounded-full border border-[#C9A24A]/70 bg-[#550F16] px-2 py-0.5 text-[11px] font-semibold text-[#F4D160] sm:inline">
-                                        "Admin"
-                                    </span>
+                                <button
+                                    type="button"
+                                    on:click=move |_| on_logout.run(())
+                                    class="no-depth ui-transition flex h-10 w-full items-center justify-center gap-2 rounded-[10px] border border-[#F0C6CA] bg-[#FEF6F6] text-[13px] font-semibold text-[#B4232E] hover:bg-[#FCEBEC] cursor-pointer"
+                                >
+                                    <IconLogOut class="h-4 w-4" />
+                                    <span>"Logout"</span>
+                                </button>
+                            </div>
+                        </div>
+                    </aside>
+
+                    // Mobile Sidebar Drawer
+                    <Show when=move || mobile_sidebar_open.get()>
+                        <div class="fixed inset-0 z-50 lg:hidden">
+                            <div
+                                on:click=move |_| mobile_sidebar_open.set(false)
+                                class="mt-anim-fade-in fixed inset-0 bg-[#1E1B26]/45"
+                            />
+                            <aside class="mt-anim-sidebar-in relative z-10 h-full w-[256px] max-w-[82vw] border-r border-[#E6E3EE] bg-[#FFFFFF] shadow-xl">
+                                <button
+                                    type="button"
+                                    aria-label="Close sidebar"
+                                    on:click=move |_| mobile_sidebar_open.set(false)
+                                    class="no-depth absolute right-3 top-4 flex h-8 w-8 items-center justify-center rounded-[8px] text-[#6B6678] hover:bg-[#F3F1F8] hover:text-[#1E1B26] cursor-pointer"
+                                >
+                                    <IconX class="h-4 w-4" />
+                                </button>
+                                <div class="flex h-full flex-col justify-between p-4">
+                                    <div>
+                                        <div class="mb-6 flex items-center gap-2.5 px-1">
+                                            <img
+                                                src="assets/midas-touch-logo.webp"
+                                                alt="Midas Touch"
+                                                width="38"
+                                                height="38"
+                                                decoding="async"
+                                                class="h-9.5 w-9.5 shrink-0 rounded-full object-contain"
+                                            />
+                                            <div class="min-w-0 leading-tight">
+                                                <p class="truncate text-[15px] font-bold text-[#1E1B26]">"Midas Touch"</p>
+                                                <p class="truncate text-[12px] text-[#6B6678]">"Event panel"</p>
+                                            </div>
+                                        </div>
+
+                                        <AdminSidebarNav
+                                            active_tab=active_tab
+                                            preview_tab=preview_tab
+                                            aria_label="Admin mobile navigation"
+                                            on_select_done=Callback::new(move |_: ()| mobile_sidebar_open.set(false))
+                                        />
+                                    </div>
+
+                                    <div class="space-y-2 border-t border-[#F0EEF5] pt-4">
+                                        <button
+                                            type="button"
+                                            on:click=move |_| {
+                                                mobile_sidebar_open.set(false);
+                                                on_back_to_site.run(());
+                                            }
+                                            class="no-depth ui-transition flex h-10 w-full items-center justify-center gap-2 rounded-[10px] border border-[#DFDCE8] bg-[#FFFFFF] text-[13px] font-semibold text-[#7A1620] hover:bg-[#FAF9FC] cursor-pointer"
+                                        >
+                                            <IconExternalLink class="h-4 w-4" />
+                                            <span>"View website"</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            on:click=move |_| {
+                                                mobile_sidebar_open.set(false);
+                                                on_logout.run(());
+                                            }
+                                            class="no-depth ui-transition flex h-10 w-full items-center justify-center gap-2 rounded-[10px] border border-[#F0C6CA] bg-[#FEF6F6] text-[13px] font-semibold text-[#B4232E] hover:bg-[#FCEBEC] cursor-pointer"
+                                        >
+                                            <IconLogOut class="h-4 w-4" />
+                                            <span>"Logout"</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            </aside>
+                        </div>
+                    </Show>
+
+                    // Main Content Workspace
+                    <main class="min-w-0 flex-1 px-4 py-5 sm:px-7 sm:py-6">
+                        <header class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                            <div class="flex min-w-0 items-start gap-2.5">
+                                <button
+                                    type="button"
+                                    on:click=move |_| mobile_sidebar_open.set(true)
+                                    aria-label="Open menu"
+                                    class="no-depth mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-[#E6E3EE] bg-[#FFFFFF] text-[#312D3C] lg:hidden cursor-pointer"
+                                >
+                                    <IconMenu class="h-4 w-4" />
+                                </button>
+                                <div class="min-w-0">
+                                    <h1 class="truncate text-[22px] font-bold leading-tight text-[#1E1B26] sm:text-[24px]">
+                                        {move || match displayed_tab.get().as_str() {
+                                            "events" => "Events Management".to_string(),
+                                            "registrations" => "Registrations".to_string(),
+                                            "exports" => "Export Center".to_string(),
+                                            _ => match active_filter_event.get() {
+                                                Some(ev) => format!("{} Dashboard", ev.name),
+                                                None => "Midas Touch Dashboard".to_string(),
+                                            },
+                                        }}
+                                    </h1>
+                                    <p class="mt-0.5 text-[13px] text-[#6B6678]">
+                                        {move || {
+                                            let ev_n = events.get().len();
+                                            let tot = stats.get().map(|s| s.total_registrations).unwrap_or_else(|| registrations.get().len() as u32);
+                                            match displayed_tab.get().as_str() {
+                                                "events" => format!("{ev_n} event{} configured · Add, edit, or export individual event sheets", if ev_n == 1 { "" } else { "s" }),
+                                                "exports" => "Download live CSV and Excel reports for the whole conclave or any single event".to_string(),
+                                                _ => match active_filter_event.get() {
+                                                    Some(ev) => format!("Showing registrations for {}", ev.name),
+                                                    None => format!("{tot} registrations across {ev_n} events, latest first"),
+                                                },
+                                            }
+                                        }}
+                                    </p>
                                 </div>
                             </div>
 
-                            <div class="flex shrink-0 items-center gap-2">
+                            <div class="flex flex-wrap items-center gap-2">
                                 <button
                                     type="button"
                                     on:click=move |_| refresh_data()
                                     disabled=move || loading.get()
                                     aria-label="Refresh"
                                     title="Refresh"
-                                    class="ui-transition flex h-9 w-9 items-center justify-center rounded-[7px] border border-[#9E4750] bg-[#550F16] text-[#FFFFFF] hover:bg-[#440C12] cursor-pointer"
+                                    class="no-depth ui-transition flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-[#E6E3EE] bg-[#FFFFFF] text-[#7A1620] hover:border-[#7A1620] hover:bg-[#FDF3F4] cursor-pointer"
                                 >
                                     <Show
                                         when=move || loading.get()
@@ -1245,138 +1638,228 @@ pub fn AdminDashboard(on_back_to_site: Callback<()>) -> impl IntoView {
                                         <IconRefreshCw class="h-4 w-4 animate-spin" />
                                     </Show>
                                 </button>
+
                                 <button
                                     type="button"
-                                    on:click=on_logout
-                                    class="ui-transition h-9 rounded-[7px] border border-[#9E4750] bg-[#550F16] px-3 text-[13px] font-semibold text-[#FFFFFF] hover:bg-[#440C12] cursor-pointer"
+                                    disabled=move || downloading_key.get() == "global-csv"
+                                    on:click=move |_| download_file(build_filtered_export_url("/api/export"), "Midas-Touch-Registrations.csv".into(), "global-csv".into())
+                                    class="no-depth ui-transition inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-[#E6E3EE] bg-[#FFFFFF] px-3 text-[13px] font-semibold text-[#7A1620] hover:border-[#7A1620] hover:bg-[#FDF3F4] disabled:opacity-60 cursor-pointer"
                                 >
-                                    "Sign out"
+                                    <Show
+                                        when=move || downloading_key.get() == "global-csv"
+                                        fallback=|| view! { <IconFileText class="h-3.5 w-3.5" /> }
+                                    >
+                                        <IconLoader2 class="h-3.5 w-3.5 animate-spin" />
+                                    </Show>
+                                    <span>"CSV"</span>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    disabled=move || downloading_key.get() == "global-excel"
+                                    on:click=move |_| download_file(build_filtered_export_url("/api/export/excel"), "Midas-Touch-Report.xls".into(), "global-excel".into())
+                                    class="no-depth ui-transition inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-[#CBE6D4] bg-[#FFFFFF] px-3 text-[13px] font-semibold text-[#15803D] hover:bg-[#F0FAF4] disabled:opacity-60 cursor-pointer"
+                                >
+                                    <Show
+                                        when=move || downloading_key.get() == "global-excel"
+                                        fallback=|| view! { <IconFileSpreadsheet class="h-3.5 w-3.5" /> }
+                                    >
+                                        <IconLoader2 class="h-3.5 w-3.5 animate-spin" />
+                                    </Show>
+                                    <span>"Excel"</span>
+                                </button>
+
+                                <button
+                                    type="button"
+                                    on:click=open_create_event
+                                    class="no-depth ui-transition inline-flex h-9 items-center gap-1.5 rounded-[8px] bg-[#7A1620] px-3.5 text-[13px] font-semibold text-[#FFFFFF] hover:bg-[#921B27] cursor-pointer"
+                                >
+                                    <IconPlus class="h-4 w-4" />
+                                    <span>"Add Event"</span>
                                 </button>
                             </div>
-                        </div>
-                    </header>
+                        </header>
 
-                    <main class="site-container pt-5 sm:pt-7">
-                        // Summary Strip
+                        // 5-Card KPI Stat Row
                         {move || {
                             let st = stats.get();
-                            let ev_count = events.get().len();
+                            let ev_list_k = events.get();
                             let total_count = st.as_ref().map(|s| s.total_registrations).unwrap_or_else(|| registrations.get().len() as u32);
                             let unique_count = st.as_ref().map(|s| s.unique_participants).unwrap_or(0);
                             let seats_filled = st.as_ref().map(|s| s.total_seats_filled).unwrap_or(0);
                             let total_cap = st.as_ref().map(|s| s.total_capacity).unwrap_or(0);
+                            let rem = total_cap.saturating_sub(seats_filled);
+                            let open_ev = ev_list_k.iter().filter(|e| e.registered_count < e.max_seats.max(1)).count();
                             let pct = st.as_ref().map(|s| s.overall_fill_percentage.min(100)).unwrap_or(0);
-                            let top_name = st.as_ref().and_then(|s| s.top_event.as_ref()).map(|t| t.name.clone()).unwrap_or_else(|| "—".to_string());
-                            let top_sub = st.as_ref().and_then(|s| s.top_event.as_ref()).map(|t| format!("{} joined", t.registered_count)).unwrap_or_else(|| "No entries yet".to_string());
-                            let p_sub = if unique_count > 0 && unique_count != total_count {
-                                format!("{unique_count} unique people")
-                            } else {
-                                "View everyone".to_string()
-                            };
-    view! {
-                                <div class="mb-6 grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-4">
-                                    <button
-                                        type="button"
-                                        on:click=move |_| active_tab.set("events".to_string())
-                                        class="ui-transition rounded-[12px] border border-[#E3D5BE] bg-[#FFFFFF] p-4 text-left hover:border-[#C9971C] cursor-pointer"
-                                    >
-                                        <div class="flex items-center justify-between text-[12.5px] font-semibold text-[#6B4A35]">
-                                            <span>"Events"</span>
-                                            <IconCalendar class="h-4 w-4 text-[#7A1620]" />
-                                        </div>
-                                        <div class="font-royal-serif mt-1.5 text-[30px] font-bold leading-none text-[#2E1C11]">{ev_count}</div>
-                                        <div class="mt-1 text-[12px] text-[#7A5A46]">"Manage events"</div>
-                                    </button>
-
-                                    <button
-                                        type="button"
-                                        on:click=move |_| {
-                                            selected_event_filter.set("all".to_string());
-                                            active_tab.set("participants".to_string());
-                                        }
-                                        class="ui-transition rounded-[12px] border border-[#E3D5BE] bg-[#FFFFFF] p-4 text-left hover:border-[#C9971C] cursor-pointer"
-                                    >
-                                        <div class="flex items-center justify-between text-[12.5px] font-semibold text-[#6B4A35]">
-                                            <span>"Participants"</span>
-                                            <IconUsers class="h-4 w-4 text-[#7A1620]" />
-                                        </div>
-                                        <div class="font-royal-serif mt-1.5 text-[30px] font-bold leading-none text-[#7A1620]">{total_count}</div>
-                                        <div class="mt-1 text-[12px] text-[#7A5A46]">{p_sub}</div>
-                                    </button>
-
-                                    <div class="rounded-[12px] border border-[#E3D5BE] bg-[#FFFFFF] p-4">
-                                        <div class="flex items-center justify-between text-[12.5px] font-semibold text-[#6B4A35]">
-                                            <span>"Seats filled"</span>
-                                            <span class="text-[12px] font-bold text-[#7A1620]">{format!("{pct}%")}</span>
-                                        </div>
-                                        <div class="font-royal-serif mt-1.5 text-[30px] font-bold leading-none text-[#2E1C11]">
+                            view! {
+                                <section class="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+                                    <div class="rounded-[14px] border border-[#E6E3EE] bg-[#FFFFFF] p-4 shadow-[0_1px_3px_rgba(20,16,32,0.03)]">
+                                        <div class="text-[26px] font-bold leading-none text-[#7A1620]">{total_count}</div>
+                                        <div class="mt-2 text-[12.5px] font-medium text-[#555062]">"Total registered"</div>
+                                    </div>
+                                    <div class="rounded-[14px] border border-[#E6E3EE] bg-[#FFFFFF] p-4 shadow-[0_1px_3px_rgba(20,16,32,0.03)]">
+                                        <div class="text-[26px] font-bold leading-none text-[#2B4C8C]">{unique_count}</div>
+                                        <div class="mt-2 text-[12.5px] font-medium text-[#555062]">"Unique participants"</div>
+                                    </div>
+                                    <div class="rounded-[14px] border border-[#E6E3EE] bg-[#FFFFFF] p-4 shadow-[0_1px_3px_rgba(20,16,32,0.03)]">
+                                        <div class="text-[26px] font-bold leading-none text-[#15803D]">{open_ev}</div>
+                                        <div class="mt-2 text-[12.5px] font-medium text-[#555062]">"Open events"</div>
+                                    </div>
+                                    <div class="rounded-[14px] border border-[#E6E3EE] bg-[#FFFFFF] p-4 shadow-[0_1px_3px_rgba(20,16,32,0.03)]">
+                                        <div class="text-[26px] font-bold leading-none text-[#B45309]">
                                             {seats_filled}
-                                            <span class="ml-1 font-sans text-[13px] font-normal text-[#7A5A46]">{format!("/ {total_cap}")}</span>
+                                            <span class="ml-1 text-[13px] font-medium text-[#8C8798]">{format!("/ {total_cap}")}</span>
                                         </div>
-                                        <div class="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#EFE3CE]">
-                                            <div class="h-full w-full origin-left rounded-full bg-[#7A1620] will-change-transform transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]" style=format!("transform: scaleX({});", (pct as f64 / 100.0).clamp(0.0, 1.0)) />
-                                        </div>
+                                        <div class="mt-2 text-[12.5px] font-medium text-[#555062]">{format!("Seats filled ({pct}%)")}</div>
                                     </div>
-
-                                    <div class="rounded-[12px] border border-[#E3D5BE] bg-[#FFFFFF] p-4">
-                                        <div class="flex items-center justify-between text-[12.5px] font-semibold text-[#6B4A35]">
-                                            <span>"Most popular"</span>
-                                            <IconTrophy class="h-4 w-4 text-[#C9971C]" />
-                                        </div>
-                                        <div class="font-royal-serif mt-1.5 truncate text-[20px] font-bold leading-snug text-[#2E1C11] sm:text-[22px]">{top_name}</div>
-                                        <div class="mt-0.5 text-[12px] text-[#7A5A46]">{top_sub}</div>
+                                    <div class="col-span-2 rounded-[14px] border border-[#E6E3EE] bg-[#FFFFFF] p-4 shadow-[0_1px_3px_rgba(20,16,32,0.03)] sm:col-span-1">
+                                        <div class="text-[26px] font-bold leading-none text-[#5B21B6]">{rem}</div>
+                                        <div class="mt-2 text-[12.5px] font-medium text-[#555062]">"Seats remaining"</div>
                                     </div>
-                                </div>
+                                </section>
                             }
                         }}
 
-                        // Two Clear Tabs
-                        <div
-                            role="tablist"
-                            aria-label="Admin sections"
-                            class="mb-6 grid w-full grid-cols-2 gap-1 rounded-[10px] border border-[#DFCCB2] bg-[#FFFFFF] p-1 sm:inline-flex sm:w-auto"
-                        >
-                            <button
-                                type="button"
-                                role="tab"
-                                aria-selected=move || if active_tab.get() == "events" { "true" } else { "false" }
-                                on:click=move |_| active_tab.set("events".to_string())
-                                class=move || {
-                                    if active_tab.get() == "events" {
-                                        "ui-transition inline-flex min-h-[40px] items-center justify-center gap-2 rounded-[7px] bg-[#7A1620] px-4 py-2 text-[14px] font-semibold text-[#FFFFFF] shadow-xs cursor-pointer"
-                                    } else {
-                                        "ui-transition inline-flex min-h-[40px] items-center justify-center gap-2 rounded-[7px] px-4 py-2 text-[14px] font-semibold text-[#5C3D2E] hover:bg-[#FAF6EF] hover:text-[#7A1620] cursor-pointer"
-                                    }
-                                }
-                            >
-                                <IconCalendar class="h-4 w-4 shrink-0" />
-                                <span>{move || format!("Events ({})", events.get().len())}</span>
-                            </button>
+                        {move || match displayed_tab.get().as_str() {
+                            "events" => render_events_tab().into_any(),
+                            "registrations" => render_participants_tab().into_any(),
+                            "exports" => {
+                                let ev_list = events.get();
+                                let tot = stats.get().map(|s| s.total_registrations).unwrap_or_else(|| registrations.get().len() as u32);
+                                let sheets_map: HashMap<String, ExportSheetIndexItem> = export_sheets
+                                    .get()
+                                    .into_iter()
+                                    .map(|s| (s.event_id.clone(), s))
+                                    .collect();
+                                view! {
+                                    <section class="mt-anim-fade-in space-y-4">
+                                        <div class="rounded-[14px] border border-[#E6E3EE] bg-[#FFFFFF] p-5 shadow-[0_1px_3px_rgba(20,16,32,0.03)]">
+                                            <h2 class="text-[15.5px] font-bold text-[#1E1B26]">"Master Reports"</h2>
+                                            <p class="mt-1 text-[13px] text-[#6B6678]">{format!("Download all {tot} registrations across every event in one file.")}</p>
+                                            <div class="mt-4 flex flex-wrap gap-2.5">
+                                                <button
+                                                    type="button"
+                                                    on:click=move |_| download_file("/api/export/excel".into(), "Midas-Touch-Master-Report.xls".into(), "exp-master-xls".into())
+                                                    class="no-depth ui-transition inline-flex h-10 items-center gap-2 rounded-[8px] bg-[#7A1620] px-4 text-[13.5px] font-semibold text-[#FFFFFF] hover:bg-[#921B27] cursor-pointer"
+                                                >
+                                                    <IconFileSpreadsheet class="h-4 w-4" />
+                                                    <span>"Download Master Excel"</span>
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    on:click=move |_| download_file("/api/export".into(), "Midas-Touch-Master-Report.csv".into(), "exp-master-csv".into())
+                                                    class="no-depth ui-transition inline-flex h-10 items-center gap-2 rounded-[8px] border border-[#E6E3EE] bg-[#FFFFFF] px-4 text-[13.5px] font-semibold text-[#312D3C] hover:border-[#7A1620] hover:text-[#7A1620] cursor-pointer"
+                                                >
+                                                    <IconDownload class="h-4 w-4" />
+                                                    <span>"Download Master CSV"</span>
+                                                </button>
+                                            </div>
+                                        </div>
 
-                            <button
-                                type="button"
-                                role="tab"
-                                aria-selected=move || if active_tab.get() == "participants" { "true" } else { "false" }
-                                on:click=move |_| active_tab.set("participants".to_string())
-                                class=move || {
-                                    if active_tab.get() == "participants" {
-                                        "ui-transition inline-flex min-h-[40px] items-center justify-center gap-2 rounded-[7px] bg-[#7A1620] px-4 py-2 text-[14px] font-semibold text-[#FFFFFF] shadow-xs cursor-pointer"
-                                    } else {
-                                        "ui-transition inline-flex min-h-[40px] items-center justify-center gap-2 rounded-[7px] px-4 py-2 text-[14px] font-semibold text-[#5C3D2E] hover:bg-[#FAF6EF] hover:text-[#7A1620] cursor-pointer"
-                                    }
-                                }
-                            >
-                                <IconUsers class="h-4 w-4 shrink-0" />
-                                <span>{move || {
-                                    let n = stats.get().map(|s| s.total_registrations).unwrap_or_else(|| registrations.get().len() as u32);
-                                    format!("Participants ({n})")
-                                }}</span>
-                            </button>
-                        </div>
+                                        <div class="overflow-hidden rounded-[14px] border border-[#E6E3EE] bg-[#FFFFFF] shadow-[0_1px_3px_rgba(20,16,32,0.03)]">
+                                            <div class="border-b border-[#E6E3EE] bg-[#F9F8FC] px-4 py-3 text-[13px] font-bold text-[#1E1B26]">
+                                                {format!("Per-event export sheets ({})", ev_list.len())}
+                                            </div>
+                                            <div class="divide-y divide-[#F0EEF5]">
+                                                {ev_list.into_iter().map(|ev| {
+                                                    let num_label = format!("{:02}", ev.event_number.max(1));
+                                                    let (csv_f, xls_f, sync_str) = match sheets_map.get(&ev.id) {
+                                                        Some(s) => (s.csv_filename.clone(), s.excel_filename.clone(), format_sync_time(s.updated_at.as_deref())),
+                                                        None => (format!("event-{num_label}.csv"), format!("event-{num_label}.xls"), "Not updated yet".to_string()),
+                                                    };
+                                                    let id_csv = ev.id.clone();
+                                                    let id_xls = ev.id.clone();
+                                                    let k_csv = format!("exp-csv-{}", ev.id);
+                                                    let k_xls = format!("exp-xls-{}", ev.id);
+                                                    view! {
+                                                        <div class="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+                                                            <div>
+                                                                <div class="text-[14px] font-semibold text-[#1E1B26]">{format!("#{num_label} · {}", ev.name)}</div>
+                                                                <div class="text-[12px] text-[#6B6678]">{format!("{} registered · Updated {sync_str}", ev.registered_count)}</div>
+                                                            </div>
+                                                            <div class="flex items-center gap-2">
+                                                                <button
+                                                                    type="button"
+                                                                    on:click=move |_| download_file(format!("/api/events/{}/export/csv", encode_uri_component(&id_csv)), csv_f.clone(), k_csv.clone())
+                                                                    class="no-depth ui-transition inline-flex h-8.5 items-center gap-1.5 rounded-[7px] border border-[#E6E3EE] bg-[#FFFFFF] px-3 text-[12px] font-semibold text-[#7A1620] hover:bg-[#FDF3F4] cursor-pointer"
+                                                                >
+                                                                    <IconFileText class="h-3.5 w-3.5" />
+                                                                    <span>"CSV"</span>
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    on:click=move |_| download_file(format!("/api/events/{}/export/excel", encode_uri_component(&id_xls)), xls_f.clone(), k_xls.clone())
+                                                                    class="no-depth ui-transition inline-flex h-8.5 items-center gap-1.5 rounded-[7px] border border-[#CBE6D4] bg-[#FFFFFF] px-3 text-[12px] font-semibold text-[#15803D] hover:bg-[#F0FAF4] cursor-pointer"
+                                                                >
+                                                                    <IconFileSpreadsheet class="h-3.5 w-3.5" />
+                                                                    <span>"Excel"</span>
+                                                                </button>
+                                                            </div>
+                                                        </div>
+                                                    }
+                                                }).collect_view()}
+                                            </div>
+                                        </div>
+                                    </section>
+                                }.into_any()
+                            }
+                            _ => {
+                                let ev_list = events.get();
+                                let active_ev = active_filter_event.get();
+                                let top_ev = stats.get().and_then(|s| s.top_event);
+                                let spot_title = active_ev.as_ref().map(|e| e.name.clone()).unwrap_or_else(|| "Event spotlight".to_string());
+                                let spot_info = if let Some(ev) = active_ev.as_ref() {
+                                    format!("{} / {} seats · {}", ev.registered_count, ev.max_seats.max(1), ev.venue)
+                                } else if let Some(t) = top_ev {
+                                    format!("Most popular: {} ({} registered)", t.name, t.registered_count)
+                                } else {
+                                    "No registrations yet".to_string()
+                                };
+                                let ev_count = ev_list.len();
+                                view! {
+                                    <div class="mt-anim-fade-in">
+                                        <div class="mb-5 rounded-[14px] border border-[#E6E3EE] bg-[#FFFFFF] p-4 shadow-[0_1px_3px_rgba(20,16,32,0.03)] sm:p-5">
+                                            <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                                                <div class="flex items-center gap-2">
+                                                    <IconTrophy class="h-4.5 w-4.5 text-[#7A1620]" />
+                                                    <h2 class="text-[14.5px] font-bold text-[#1E1B26]">{spot_title}</h2>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    on:click=move |_| active_tab.set("events".to_string())
+                                                    class="no-depth text-[12.5px] font-semibold text-[#7A1620] hover:underline cursor-pointer"
+                                                >
+                                                    {format!("Manage all events ({ev_count}) →")}
+                                                </button>
+                                            </div>
 
-                        {move || match active_tab.get().as_str() {
-                            "participants" => render_participants_tab().into_any(),
-                            _ => render_events_tab().into_any(),
+                                            <div class="flex flex-col gap-3 rounded-[10px] border border-[#ECE9F3] bg-[#FAF9FC] p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                                                <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-3">
+                                                    <span class="text-[13px] font-semibold text-[#1E1B26]">"Select event:"</span>
+                                                    <select
+                                                        prop:value=move || selected_event_filter.get()
+                                                        on:change=move |ev| selected_event_filter.set(event_target_value(&ev))
+                                                        aria-label="Spotlight event"
+                                                        class="ui-transition h-[36px] rounded-[8px] border border-[#DDD9E6] bg-[#FFFFFF] px-3 text-[13px] font-medium text-[#1E1B26] outline-none focus:border-[#7A1620] cursor-pointer"
+                                                    >
+                                                        <option value="all">"All events (overall summary)"</option>
+                                                        {ev_list.into_iter().map(|ev| {
+                                                            let id = ev.id.clone();
+                                                            let label = format!("{} ({}/{})", ev.name, ev.registered_count, ev.max_seats.max(1));
+                                                            view! {
+                                                                <option value=id.clone() selected=move || selected_event_filter.get() == id>{label}</option>
+                                                            }
+                                                        }).collect_view()}
+                                                    </select>
+                                                </div>
+                                                <p class="text-[12.5px] text-[#6B6678]">{spot_info}</p>
+                                            </div>
+                                        </div>
+
+                                        {render_participants_tab()}
+                                    </div>
+                                }.into_any()
+                            }
                         }}
                     </main>
 

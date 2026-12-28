@@ -53,12 +53,12 @@ pub fn Footer(#[prop(default = "#E8DAC0")] top_color: &'static str) -> impl Into
                             "Quick links"
                         </p>
                         <ul class="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 text-[14px]">
-                            <li><a href="#home" class="ui-transition hover:text-[#E4C26B]">"Home"</a></li>
-                            <li><a href="#register" class="ui-transition hover:text-[#E4C26B]">"Register"</a></li>
-                            <li><a href="#events" class="ui-transition hover:text-[#E4C26B]">"Events"</a></li>
-                            <li><a href="#contact" class="ui-transition hover:text-[#E4C26B]">"Contact"</a></li>
-                            <li><a href="#about" class="ui-transition hover:text-[#E4C26B]">"About"</a></li>
-                            <li><a href="#gallery" class="ui-transition hover:text-[#E4C26B]">"Gallery"</a></li>
+                            <li><a href="/" class="ui-transition hover:text-[#E4C26B]">"Home"</a></li>
+                            <li><a href="/register" class="ui-transition hover:text-[#E4C26B]">"Register"</a></li>
+                            <li><a href="/events" class="ui-transition hover:text-[#E4C26B]">"Events"</a></li>
+                            <li><a href="/contact" class="ui-transition hover:text-[#E4C26B]">"Contact"</a></li>
+                            <li><a href="/about" class="ui-transition hover:text-[#E4C26B]">"About"</a></li>
+                            <li><a href="/gallery" class="ui-transition hover:text-[#E4C26B]">"Gallery"</a></li>
                         </ul>
                     </nav>
 

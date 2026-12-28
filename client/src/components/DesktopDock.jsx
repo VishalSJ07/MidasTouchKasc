@@ -1,16 +1,18 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Home, Trophy, Calendar, Camera, Phone, UserCheck } from 'lucide-react';
+import { pageHref, pushRoute } from '../utils/routes';
 
 const DOCK_ITEMS = [
-  { id: 'home', href: '#home', label: 'Home', Icon: Home },
-  { id: 'events', href: '#events', label: 'Events', Icon: Trophy },
-  { id: 'about', href: '#about', label: 'About', Icon: Calendar },
-  { id: 'gallery', href: '#gallery', label: 'Gallery', Icon: Camera },
-  { id: 'contact', href: '#contact', label: 'Contact', Icon: Phone },
-  { id: 'register', href: '#register', label: 'Register', Icon: UserCheck },
+  { id: 'home', href: pageHref('home'), label: 'Home', Icon: Home },
+  { id: 'events', href: pageHref('events'), label: 'Events', Icon: Trophy },
+  { id: 'about', href: pageHref('about'), label: 'About', Icon: Calendar },
+  { id: 'gallery', href: pageHref('gallery'), label: 'Gallery', Icon: Camera },
+  { id: 'contact', href: pageHref('contact'), label: 'Contact', Icon: Phone },
+  { id: 'register', href: pageHref('register'), label: 'Register', Icon: UserCheck },
 ];
 
 const LAST_INDEX = DOCK_ITEMS.length - 1;
+const CAPSULE_SNAP_TRANSITION = 'transform 180ms cubic-bezier(0.2, 0.9, 0.25, 1), opacity 140ms ease';
 
 const ACTIVE_CAPSULE_STYLE = {
   background: 'linear-gradient(165deg, #8F1F29 0%, #581017 100%)',
@@ -30,6 +32,8 @@ export default function DesktopDock({ activePage = 'home', onRegisterClick, onPr
     active: false,
     pointerId: null,
     startX: 0,
+    rectLeft: 0,
+    rectWidth: 0,
     moved: false,
     lastSlot: 0,
     lastIndex: -1,
@@ -42,6 +46,7 @@ export default function DesktopDock({ activePage = 'home', onRegisterClick, onPr
   const isDragging = dragHighlightIndex !== null;
   const highlightedIndex = isDragging ? dragHighlightIndex : activeIndex;
   const showCapsule = isDragging || activeIndex >= 0;
+  const restingSlot = activeIndex >= 0 ? activeIndex : 0;
 
   useEffect(() => {
     return () => {
@@ -51,22 +56,35 @@ export default function DesktopDock({ activePage = 'home', onRegisterClick, onPr
     };
   }, []);
 
-  const applyCapsuleTransform = (slot, dragging) => {
+  // Only sync resting capsule position when not actively dragging so React never
+  // snaps the pill back to an integer slot while the pointer is scrubbing.
+  useLayoutEffect(() => {
+    const el = capsuleRef.current;
+    if (!el || (dragStateRef.current.active && dragStateRef.current.moved)) return;
+    el.style.transition = CAPSULE_SNAP_TRANSITION;
+    el.style.transform = `translate3d(${restingSlot * 100}%, 0, 0) scale(1)`;
+    el.style.opacity = showCapsule ? '1' : '0';
+  }, [restingSlot, showCapsule, isDragging]);
+
+  const applyCapsuleDragTransform = (slot) => {
     const el = capsuleRef.current;
     if (!el) return;
-    el.style.transition = dragging
-      ? 'none'
-      : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease';
-    el.style.transform = `translate3d(${slot * 100}%, 0, 0) scale(${dragging ? 1.05 : 1})`;
+    el.style.opacity = '1';
+    el.style.transform = `translate3d(${slot * 100}%, 0, 0) scale(1.045)`;
   };
 
-  const slotFromClientX = (clientX) => {
-    const el = trackRef.current;
-    if (!el) return 0;
-    const rect = el.getBoundingClientRect();
-    if (!rect.width) return 0;
-    const slotWidth = rect.width / DOCK_ITEMS.length;
-    const raw = (clientX - rect.left) / slotWidth - 0.5;
+  const snapCapsuleToSlot = (slot, visible = true) => {
+    const el = capsuleRef.current;
+    if (!el) return;
+    el.style.transition = CAPSULE_SNAP_TRANSITION;
+    el.style.opacity = visible ? '1' : '0';
+    el.style.transform = `translate3d(${slot * 100}%, 0, 0) scale(1)`;
+  };
+
+  const slotFromClientX = (clientX, rectLeft, rectWidth) => {
+    if (!rectWidth) return 0;
+    const slotWidth = rectWidth / DOCK_ITEMS.length;
+    const raw = (clientX - rectLeft) / slotWidth - 0.5;
     return Math.max(0, Math.min(LAST_INDEX, raw));
   };
 
@@ -76,19 +94,22 @@ export default function DesktopDock({ activePage = 'home', onRegisterClick, onPr
       if (onRegisterClick) onRegisterClick();
       return;
     }
-    if (window.location.hash !== item.href) {
-      window.location.hash = item.href;
-    }
+    pushRoute(item.id);
   };
 
   const handlePointerDown = (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const track = trackRef.current;
+    if (!track) return;
+    const rect = track.getBoundingClientRect();
     suppressClickRef.current = false;
-    const initialSlot = slotFromClientX(e.clientX);
+    const initialSlot = slotFromClientX(e.clientX, rect.left, rect.width);
     dragStateRef.current = {
       active: true,
       pointerId: e.pointerId,
       startX: e.clientX,
+      rectLeft: rect.left,
+      rectWidth: rect.width,
       moved: false,
       lastSlot: initialSlot,
       lastIndex: Math.round(initialSlot),
@@ -99,28 +120,36 @@ export default function DesktopDock({ activePage = 'home', onRegisterClick, onPr
     const drag = dragStateRef.current;
     if (!drag.active || drag.pointerId !== e.pointerId) return;
 
-    const dx = Math.abs(e.clientX - drag.startX);
+    const nextSlot = slotFromClientX(e.clientX, drag.rectLeft, drag.rectWidth);
+    const nextIndex = Math.max(0, Math.min(LAST_INDEX, Math.round(nextSlot)));
+
     if (!drag.moved) {
-      if (dx < 6) return;
+      if (Math.abs(e.clientX - drag.startX) < 3) return;
       drag.moved = true;
+      drag.lastSlot = nextSlot;
+      drag.lastIndex = nextIndex;
       suppressClickRef.current = true;
       try {
         trackRef.current?.setPointerCapture(e.pointerId);
       } catch {
         // Ignore capture errors
       }
-      setDragHighlightIndex(drag.lastIndex);
+      if (capsuleRef.current) {
+        capsuleRef.current.style.transition = 'none';
+      }
+      applyCapsuleDragTransform(nextSlot);
+      setDragHighlightIndex(nextIndex);
+      onPreviewChange?.(DOCK_ITEMS[nextIndex].id, false);
+      return;
     }
 
-    const nextSlot = slotFromClientX(e.clientX);
-    const nextIndex = Math.max(0, Math.min(LAST_INDEX, Math.round(nextSlot)));
     drag.lastSlot = nextSlot;
 
     if (rafRef.current === null) {
       rafRef.current = window.requestAnimationFrame(() => {
         rafRef.current = null;
         if (dragStateRef.current.active && dragStateRef.current.moved) {
-          applyCapsuleTransform(dragStateRef.current.lastSlot, true);
+          applyCapsuleDragTransform(dragStateRef.current.lastSlot);
         }
       });
     }
@@ -160,6 +189,8 @@ export default function DesktopDock({ activePage = 'home', onRegisterClick, onPr
       active: false,
       pointerId: null,
       startX: 0,
+      rectLeft: 0,
+      rectWidth: 0,
       moved: false,
       lastSlot: 0,
       lastIndex: -1,
@@ -167,7 +198,7 @@ export default function DesktopDock({ activePage = 'home', onRegisterClick, onPr
 
     if (wasMoved) {
       const willNavigate = shouldCommit && targetItem && targetItem.id !== activePage;
-      applyCapsuleTransform(willNavigate ? targetIdx : Math.max(0, activeIndex), false);
+      snapCapsuleToSlot(willNavigate ? targetIdx : restingSlot, willNavigate || activeIndex >= 0);
       setDragHighlightIndex(null);
       if (willNavigate) {
         onPreviewChange?.(null, false);
@@ -191,8 +222,6 @@ export default function DesktopDock({ activePage = 'home', onRegisterClick, onPr
       onRegisterClick();
     }
   };
-
-  const restingSlot = activeIndex >= 0 ? activeIndex : 0;
 
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-5 z-40 hidden justify-center px-4 md:flex print:hidden">
@@ -224,7 +253,8 @@ export default function DesktopDock({ activePage = 'home', onRegisterClick, onPr
           onPointerMove={handlePointerMove}
           onPointerUp={(e) => finishDrag(e, true)}
           onPointerCancel={(e) => finishDrag(e, false)}
-          style={{ touchAction: 'none' }}
+          onLostPointerCapture={(e) => finishDrag(e, false)}
+          style={{ touchAction: 'none', overscrollBehavior: 'contain' }}
           className="relative grid h-[42px] w-full grid-cols-6 items-stretch"
         >
           {/* Thin brass divider before Register */}
@@ -244,25 +274,18 @@ export default function DesktopDock({ activePage = 'home', onRegisterClick, onPr
             className="pointer-events-none absolute inset-y-0 right-0 z-0 rounded-full border border-[#C9A24A]"
           />
 
-          {/* Sliding crimson enamel indicator (direct rAF GPU transform while dragging) */}
-          {showCapsule && (
-            <span
-              ref={capsuleRef}
-              aria-hidden="true"
-              style={{
-                ...ACTIVE_CAPSULE_STYLE,
-                width: `calc(100% / ${DOCK_ITEMS.length})`,
-                backfaceVisibility: 'hidden',
-                transform: isDragging
-                  ? `translate3d(${dragHighlightIndex * 100}%, 0, 0) scale(1.05)`
-                  : `translate3d(${restingSlot * 100}%, 0, 0) scale(1)`,
-                transition: isDragging
-                  ? 'none'
-                  : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease',
-              }}
-              className="pointer-events-none absolute inset-y-0 left-0 z-10 rounded-full border border-[#C9A24A] will-change-transform"
-            />
-          )}
+          {/* Sliding crimson enamel indicator (always mounted; imperative rAF transform while dragging) */}
+          <span
+            ref={capsuleRef}
+            aria-hidden="true"
+            style={{
+              ...ACTIVE_CAPSULE_STYLE,
+              width: `calc(100% / ${DOCK_ITEMS.length})`,
+              backfaceVisibility: 'hidden',
+              opacity: showCapsule ? 1 : 0,
+            }}
+            className="pointer-events-none absolute inset-y-0 left-0 z-10 rounded-full border border-[#C9A24A] will-change-transform"
+          />
 
           {DOCK_ITEMS.map(({ id, href, label, Icon }, index) => {
             const isRegister = id === 'register';
@@ -280,7 +303,7 @@ export default function DesktopDock({ activePage = 'home', onRegisterClick, onPr
               </>
             );
 
-            const itemClasses = `no-depth relative z-20 inline-flex h-full w-full items-center justify-center gap-2 rounded-full text-[13.5px] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[#C9A24A] ${
+            const itemClasses = `no-depth relative z-20 inline-flex h-full w-full items-center justify-center gap-2 rounded-full text-[13.5px] outline-none transition-colors duration-75 focus-visible:ring-2 focus-visible:ring-[#C9A24A] ${
               isHighlighted
                 ? 'font-semibold text-[#FAF1DC]'
                 : isRegister

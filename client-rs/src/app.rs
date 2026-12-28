@@ -35,16 +35,12 @@ const MOBILE_DRAWER_ITEMS: &[(&str, &str)] = &[
 
 const MOBILE_DRAWER_LAST_INDEX: f64 = 5.0;
 
-fn drawer_slot_from_client_y(track_ref: NodeRef<html::Nav>, client_y: i32) -> f64 {
-    let Some(el) = track_ref.get_untracked() else {
-        return 0.0;
-    };
-    let rect = el.get_bounding_client_rect();
-    if rect.height() <= 0.0 {
+fn drawer_slot_from_rect(client_y: i32, rect_top: f64, rect_height: f64) -> f64 {
+    if rect_height <= 0.0 {
         return 0.0;
     }
-    let slot_height = rect.height() / (MOBILE_DRAWER_ITEMS.len() as f64);
-    let raw = (client_y as f64 - rect.top()) / slot_height - 0.5;
+    let slot_height = rect_height / (MOBILE_DRAWER_ITEMS.len() as f64);
+    let raw = (client_y as f64 - rect_top) / slot_height - 0.5;
     raw.clamp(0.0, MOBILE_DRAWER_LAST_INDEX)
 }
 
@@ -67,11 +63,41 @@ fn page_title(page: &str) -> &'static str {
     }
 }
 
+fn page_href(page: &str) -> String {
+    if page.is_empty() || page == "home" {
+        "/".to_string()
+    } else {
+        format!("/{page}")
+    }
+}
+
+fn route_from_pathname(pathname: &str) -> Option<String> {
+    let seg = pathname
+        .trim_matches('/')
+        .split('/')
+        .next()
+        .unwrap_or("")
+        .to_lowercase();
+    if seg.is_empty() || seg == "index.html" || seg == "home" {
+        Some("home".to_string())
+    } else if is_valid_page(&seg) {
+        Some(seg)
+    } else {
+        None
+    }
+}
+
 fn parse_route() -> String {
     let Some(win) = web_sys::window() else {
         return "home".to_string();
     };
     let loc = win.location();
+    let path = loc.pathname().unwrap_or_default();
+    if let Some(p) = route_from_pathname(&path) {
+        if p != "home" {
+            return p;
+        }
+    }
     let hash = loc.hash().unwrap_or_default();
     let trimmed = hash.trim().trim_start_matches('#').trim_start_matches('/').to_lowercase();
     if !trimmed.is_empty() {
@@ -79,16 +105,6 @@ fn parse_route() -> String {
         if is_valid_page(key) {
             return key.to_string();
         }
-    }
-    let path = loc.pathname().unwrap_or_default();
-    let seg = path
-        .trim_end_matches('/')
-        .rsplit('/')
-        .next()
-        .unwrap_or("")
-        .to_lowercase();
-    if is_valid_page(&seg) {
-        return seg;
     }
     "home".to_string()
 }
@@ -177,6 +193,8 @@ pub fn App() -> impl IntoView {
     let drawer_drag_active = StoredValue::new(false);
     let drawer_drag_pointer_id = StoredValue::new(0i32);
     let drawer_drag_start_y = StoredValue::new(0i32);
+    let drawer_drag_rect_top = StoredValue::new(0.0f64);
+    let drawer_drag_rect_height = StoredValue::new(0.0f64);
     let drawer_drag_moved = StoredValue::new(false);
     let drawer_drag_last_slot = StoredValue::new(0.0f64);
     let drawer_drag_last_idx = StoredValue::new(-1i32);
@@ -189,16 +207,11 @@ pub fn App() -> impl IntoView {
             .unwrap_or(0.0);
         saved_scroll_y.set(y);
         mobile_menu_locked.set(true);
-        let cb1 = Closure::once_into_js(move || {
-            let cb2 = Closure::once_into_js(move || {
-                mobile_menu_open.set(true);
-            });
-            if let Some(win) = web_sys::window() {
-                let _ = win.request_animation_frame(cb2.unchecked_ref());
-            }
+        let cb = Closure::once_into_js(move || {
+            mobile_menu_open.set(true);
         });
         if let Some(win) = web_sys::window() {
-            let _ = win.request_animation_frame(cb1.unchecked_ref());
+            let _ = win.request_animation_frame(cb.unchecked_ref());
         }
     };
 
@@ -224,7 +237,7 @@ pub fn App() -> impl IntoView {
                     }
                 }
             },
-            Duration::from_millis(420),
+            Duration::from_millis(275),
         );
     };
 
@@ -323,20 +336,107 @@ pub fn App() -> impl IntoView {
         }
     });
 
-    // Route sync (hashchange + popstate)
+    // Route sync (clean path URLs, legacy #hash normalization, delegated link clicks)
     Effect::new(move |_| {
+        if let Some(win) = web_sys::window() {
+            let hash = win.location().hash().unwrap_or_default();
+            if !hash.is_empty() {
+                let target = parse_route();
+                if let Ok(hist) = win.history() {
+                    let _ = hist.replace_state_with_url(
+                        &wasm_bindgen::JsValue::NULL,
+                        "",
+                        Some(&page_href(&target)),
+                    );
+                }
+            }
+        }
+
         let cb = Closure::<dyn FnMut()>::new(move || {
             current_page.set(parse_route());
             scroll_to_top_instant();
         });
+
+        let click_cb = Closure::<dyn FnMut(MouseEvent)>::new(move |ev: MouseEvent| {
+            if ev.default_prevented()
+                || ev.button() != 0
+                || ev.meta_key()
+                || ev.ctrl_key()
+                || ev.shift_key()
+                || ev.alt_key()
+            {
+                return;
+            }
+            let Some(target) = ev.target() else { return };
+            let mut cur = target.dyn_into::<web_sys::Element>().ok();
+            let mut found_anchor = None;
+            while let Some(el) = cur {
+                if el.tag_name().eq_ignore_ascii_case("A") && el.has_attribute("href") {
+                    found_anchor = Some(el);
+                    break;
+                }
+                cur = el.parent_element();
+            }
+            let Some(anchor) = found_anchor else { return };
+            if anchor.has_attribute("download") {
+                return;
+            }
+            if let Some(t) = anchor.get_attribute("target") {
+                if !t.is_empty() && t != "_self" {
+                    return;
+                }
+            }
+            let raw_href = anchor.get_attribute("href").unwrap_or_default();
+            if raw_href.is_empty()
+                || raw_href.starts_with("mailto:")
+                || raw_href.starts_with("tel:")
+                || raw_href.starts_with('#')
+                || raw_href.starts_with("http://")
+                || raw_href.starts_with("https://")
+            {
+                return;
+            }
+            let Some(page) = route_from_pathname(&raw_href) else {
+                return;
+            };
+            ev.prevent_default();
+            let dest = page_href(&page);
+            if let Some(win) = web_sys::window() {
+                if win.location().pathname().unwrap_or_default() != dest {
+                    if let Ok(hist) = win.history() {
+                        let _ = hist.push_state_with_url(
+                            &wasm_bindgen::JsValue::NULL,
+                            "",
+                            Some(&dest),
+                        );
+                    }
+                }
+            }
+            current_page.set(page);
+            scroll_to_top_instant();
+        });
+
         if let Some(win) = web_sys::window() {
             let _ = win.add_event_listener_with_callback("hashchange", cb.as_ref().unchecked_ref());
             let _ = win.add_event_listener_with_callback("popstate", cb.as_ref().unchecked_ref());
+            if let Some(doc) = win.document() {
+                let _ = doc.add_event_listener_with_callback(
+                    "click",
+                    click_cb.as_ref().unchecked_ref(),
+                );
+            }
             let js_cb = cb.into_js_value();
+            let js_click_cb = click_cb.into_js_value();
             on_cleanup(move || {
                 if let Some(w) = web_sys::window() {
                     let _ = w.remove_event_listener_with_callback("hashchange", js_cb.unchecked_ref());
                     let _ = w.remove_event_listener_with_callback("popstate", js_cb.unchecked_ref());
+                    if let Some(doc) = w.document() {
+                        let _ = doc.remove_event_listener_with_callback(
+                            "click",
+                            js_click_cb.unchecked_ref(),
+                        );
+                    }
                 }
             });
         }
@@ -356,19 +456,21 @@ pub fn App() -> impl IntoView {
     });
 
     let navigate_to_page = move |page: &'static str| {
+        let dest = page_href(page);
         if let Some(win) = web_sys::window() {
-            let loc = win.location();
-            let path = loc.pathname().unwrap_or_default();
-            let seg = path.trim_end_matches('/').rsplit('/').next().unwrap_or("").to_lowercase();
-            if is_valid_page(&seg) {
-                let prefix_len = path.trim_end_matches('/').len().saturating_sub(seg.len());
-                let base_path = &path[..prefix_len];
+            let cur = format!(
+                "{}{}",
+                win.location().pathname().unwrap_or_default(),
+                win.location().hash().unwrap_or_default()
+            );
+            if cur != dest {
                 if let Ok(hist) = win.history() {
-                    let target_url = format!("{base_path}#{page}");
-                    let _ = hist.push_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&target_url));
+                    let _ = hist.push_state_with_url(
+                        &wasm_bindgen::JsValue::NULL,
+                        "",
+                        Some(&dest),
+                    );
                 }
-            } else {
-                let _ = loc.set_hash(&format!("#{page}"));
             }
         }
         current_page.set(page.to_string());
@@ -481,7 +583,7 @@ pub fn App() -> impl IntoView {
                 let delta = idx as f64 - target as f64;
                 let _ = style.set_property(
                     "transition",
-                    "transform 300ms cubic-bezier(0.22, 1, 0.36, 1)",
+                    "transform 210ms cubic-bezier(0.2, 0.9, 0.25, 1)",
                 );
                 let _ = style.set_property(
                     "transform",
@@ -579,7 +681,7 @@ pub fn App() -> impl IntoView {
                 deck_active.set(false);
                 deck_phase_settling.set(false);
             },
-            Duration::from_millis(320),
+            Duration::from_millis(225),
         );
     });
 
@@ -622,7 +724,7 @@ pub fn App() -> impl IntoView {
                 deck_active.set(false);
                 deck_phase_settling.set(false);
             },
-            Duration::from_millis(320),
+            Duration::from_millis(225),
         );
     });
 
@@ -636,23 +738,41 @@ pub fn App() -> impl IntoView {
         drawer_drag_highlight.get().or_else(drawer_active_index)
     };
 
-    let apply_drawer_capsule = move |slot: f64, dragging: bool| {
+    let apply_drawer_capsule_drag = move |slot: f64| {
         let Some(el) = drawer_capsule_ref.get_untracked() else {
             return;
         };
         let style = web_sys::HtmlElement::style(&el);
-        let transition = if dragging {
-            "none"
-        } else {
-            "transform 260ms cubic-bezier(0.22, 1, 0.36, 1)"
-        };
-        let scale = if dragging { "1.025" } else { "1" };
-        let _ = style.set_property("transition", transition);
+        let _ = style.set_property("opacity", "1");
         let _ = style.set_property(
             "transform",
-            &format!("translate3d(0, {}%, 0) scale({scale})", slot * 100.0),
+            &format!("translate3d(0, {}%, 0) scale(1.02)", slot * 100.0),
         );
     };
+
+    let snap_drawer_capsule = move |slot: f64, visible: bool| {
+        let Some(el) = drawer_capsule_ref.get_untracked() else {
+            return;
+        };
+        let style = web_sys::HtmlElement::style(&el);
+        let _ = style.set_property(
+            "transition",
+            "transform 180ms cubic-bezier(0.2, 0.9, 0.25, 1), opacity 140ms ease",
+        );
+        let _ = style.set_property("opacity", if visible { "1" } else { "0" });
+        let _ = style.set_property(
+            "transform",
+            &format!("translate3d(0, {}%, 0) scale(1)", slot * 100.0),
+        );
+    };
+
+    Effect::new(move |_| {
+        let cur_idx = drawer_active_index();
+        if drawer_drag_active.get_value() && drawer_drag_moved.get_value() {
+            return;
+        }
+        snap_drawer_capsule(cur_idx.unwrap_or(0) as f64, cur_idx.is_some());
+    });
 
     let on_drawer_pointer_down = move |ev: PointerEvent| {
         if ev.pointer_type() == "mouse" && ev.button() != 0 {
@@ -661,11 +781,17 @@ pub fn App() -> impl IntoView {
         if !mobile_menu_open.get_untracked() {
             return;
         }
+        let Some(track) = drawer_track_ref.get_untracked() else {
+            return;
+        };
+        let rect = track.get_bounding_client_rect();
         drawer_suppress_click.set_value(false);
-        let init = drawer_slot_from_client_y(drawer_track_ref, ev.client_y());
+        let init = drawer_slot_from_rect(ev.client_y(), rect.top(), rect.height());
         drawer_drag_active.set_value(true);
         drawer_drag_pointer_id.set_value(ev.pointer_id());
         drawer_drag_start_y.set_value(ev.client_y());
+        drawer_drag_rect_top.set_value(rect.top());
+        drawer_drag_rect_height.set_value(rect.height());
         drawer_drag_moved.set_value(false);
         drawer_drag_last_slot.set_value(init);
         drawer_drag_last_idx.set_value(init.round() as i32);
@@ -675,21 +801,33 @@ pub fn App() -> impl IntoView {
         if !drawer_drag_active.get_value() || drawer_drag_pointer_id.get_value() != ev.pointer_id() {
             return;
         }
-        let dy = (ev.client_y() - drawer_drag_start_y.get_value()).abs();
+        let next = drawer_slot_from_rect(
+            ev.client_y(),
+            drawer_drag_rect_top.get_value(),
+            drawer_drag_rect_height.get_value(),
+        );
+        let next_idx = next.round().clamp(0.0, MOBILE_DRAWER_LAST_INDEX) as usize;
         if !drawer_drag_moved.get_value() {
-            if dy < 6 {
+            if (ev.client_y() - drawer_drag_start_y.get_value()).abs() < 3 {
                 return;
             }
             drawer_drag_moved.set_value(true);
+            drawer_drag_last_slot.set_value(next);
+            drawer_drag_last_idx.set_value(next_idx as i32);
             drawer_suppress_click.set_value(true);
             if let Some(el) = drawer_track_ref.get_untracked() {
                 let _ = el.set_pointer_capture(ev.pointer_id());
             }
-            let init_idx = drawer_drag_last_idx.get_value().clamp(0, 5) as usize;
-            drawer_drag_highlight.set(Some(init_idx));
+            if let Some(cap) = drawer_capsule_ref.get_untracked() {
+                let _ = web_sys::HtmlElement::style(&cap).set_property("transition", "none");
+            }
+            apply_drawer_capsule_drag(next);
+            drawer_drag_highlight.set(Some(next_idx));
+            if let Some((id, _)) = MOBILE_DRAWER_ITEMS.get(next_idx).copied() {
+                preview_page.set(Some(id));
+            }
+            return;
         }
-        let next = drawer_slot_from_client_y(drawer_track_ref, ev.client_y());
-        let next_idx = next.round().clamp(0.0, MOBILE_DRAWER_LAST_INDEX) as usize;
         drawer_drag_last_slot.set_value(next);
 
         if !drawer_raf_pending.get_value() {
@@ -697,7 +835,7 @@ pub fn App() -> impl IntoView {
             request_animation_frame(move || {
                 drawer_raf_pending.set_value(false);
                 if drawer_drag_active.get_value() && drawer_drag_moved.get_value() {
-                    apply_drawer_capsule(drawer_drag_last_slot.get_value(), true);
+                    apply_drawer_capsule_drag(drawer_drag_last_slot.get_value());
                 }
             });
         }
@@ -729,13 +867,16 @@ pub fn App() -> impl IntoView {
         drawer_drag_active.set_value(false);
         drawer_drag_moved.set_value(false);
         drawer_drag_last_idx.set_value(-1);
+        let cur_pos = {
+            let cur = current_page.get_untracked();
+            MOBILE_DRAWER_ITEMS.iter().position(|(id, _)| *id == cur)
+        };
         let rest_idx = if was_moved && commit {
             target_idx
         } else {
-            let cur = current_page.get_untracked();
-            MOBILE_DRAWER_ITEMS.iter().position(|(id, _)| *id == cur).unwrap_or(0)
+            cur_pos.unwrap_or(0)
         };
-        apply_drawer_capsule(rest_idx as f64, false);
+        snap_drawer_capsule(rest_idx as f64, (was_moved && commit) || cur_pos.is_some());
         drawer_drag_highlight.set(None);
         preview_page.set(None);
         if was_moved && commit {
@@ -764,7 +905,7 @@ pub fn App() -> impl IntoView {
 
                     <div class="mt-9 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
                         <a
-                            href="#events"
+                            href="/events"
                             class="ui-transition group rounded-[8px] border border-[#B5A074] bg-[#F1E6CE] p-1.5 shadow-xs hover:-translate-y-1 hover:border-[#7A1620] hover:shadow-md"
                         >
                             <div class="flex h-full flex-col justify-between rounded-[6px] border border-[#D4C39D] bg-[#FAF4E6] p-5">
@@ -792,7 +933,7 @@ pub fn App() -> impl IntoView {
                         </a>
 
                         <a
-                            href="#about"
+                            href="/about"
                             class="ui-transition group rounded-[8px] border border-[#B5A074] bg-[#F1E6CE] p-1.5 shadow-xs hover:-translate-y-1 hover:border-[#7A1620] hover:shadow-md"
                         >
                             <div class="flex h-full flex-col justify-between rounded-[6px] border border-[#D4C39D] bg-[#FAF4E6] p-5">
@@ -813,7 +954,7 @@ pub fn App() -> impl IntoView {
                         </a>
 
                         <a
-                            href="#gallery"
+                            href="/gallery"
                             class="ui-transition group rounded-[8px] border border-[#B5A074] bg-[#F1E6CE] p-1.5 shadow-xs hover:-translate-y-1 hover:border-[#7A1620] hover:shadow-md"
                         >
                             <div class="flex h-full flex-col justify-between rounded-[6px] border border-[#D4C39D] bg-[#FAF4E6] p-5">
@@ -834,7 +975,7 @@ pub fn App() -> impl IntoView {
                         </a>
 
                         <a
-                            href="#contact"
+                            href="/contact"
                             class="ui-transition group rounded-[8px] border border-[#B5A074] bg-[#F1E6CE] p-1.5 shadow-xs hover:-translate-y-1 hover:border-[#7A1620] hover:shadow-md"
                         >
                             <div class="flex h-full flex-col justify-between rounded-[6px] border border-[#D4C39D] bg-[#FAF4E6] p-5">
@@ -1103,7 +1244,7 @@ pub fn App() -> impl IntoView {
                             "Register now"
                         </button>
                         <a
-                            href="#events"
+                            href="/events"
                             class="btn-depth ui-transition inline-flex h-11 items-center justify-center rounded-[5px] border border-[#C9A24A] bg-[#F4EBDA] px-6 text-[15px] font-semibold text-[#4E1017] hover:bg-[#FFF9ED]"
                         >
                             "View events"
@@ -1319,7 +1460,8 @@ pub fn App() -> impl IntoView {
                         on:pointermove=on_drawer_pointer_move
                         on:pointerup=move |ev| finish_drawer_drag(ev, true)
                         on:pointercancel=move |ev| finish_drawer_drag(ev, false)
-                        style="touch-action: none; -webkit-touch-callout: none;"
+                        on:lostpointercapture=move |ev| finish_drawer_drag(ev, false)
+                        style="touch-action: none; overscroll-behavior: contain; -webkit-touch-callout: none;"
                         class="mt-mobile-drawer-inner relative my-auto flex select-none flex-col"
                     >
                         <div
@@ -1342,16 +1484,7 @@ pub fn App() -> impl IntoView {
                         <div
                             node_ref=drawer_capsule_ref
                             aria-hidden="true"
-                            style=move || {
-                                let cur_idx = drawer_active_index();
-                                let visible = drawer_drag_highlight.get().is_some() || cur_idx.is_some();
-                                let opacity = if visible { "1" } else { "0" };
-                                let slot = cur_idx.unwrap_or(0) as f64;
-                                format!(
-                                    "height: calc(100% / 6); opacity: {opacity}; backface-visibility: hidden; transform: translate3d(0, {}%, 0) scale(1); transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;",
-                                    slot * 100.0
-                                )
-                            }
+                            style="height: calc(100% / 6); opacity: 0; backface-visibility: hidden;"
                             class="pointer-events-none absolute inset-x-0 top-0 z-10 py-1 will-change-transform"
                         >
                             <div
@@ -1388,11 +1521,11 @@ pub fn App() -> impl IntoView {
                                             class=move || {
                                                 let hi = drawer_highlighted_index() == Some(index);
                                                 if hi {
-                                                    "no-depth flex h-full w-full items-center gap-3 rounded-[12px] px-3.5 text-left text-[15.5px] font-bold text-[#F4D160] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[#C9A24A] cursor-pointer"
+                                                    "no-depth flex h-full w-full items-center gap-3 rounded-[12px] px-3.5 text-left text-[15.5px] font-bold text-[#F4D160] outline-none transition-colors duration-75 focus-visible:ring-2 focus-visible:ring-[#C9A24A] cursor-pointer"
                                                 } else if is_register {
-                                                    "no-depth flex h-full w-full items-center gap-3 rounded-[12px] px-3.5 text-left text-[15.5px] font-bold text-[#1C1108] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[#C9A24A] cursor-pointer"
+                                                    "no-depth flex h-full w-full items-center gap-3 rounded-[12px] px-3.5 text-left text-[15.5px] font-bold text-[#1C1108] outline-none transition-colors duration-75 focus-visible:ring-2 focus-visible:ring-[#C9A24A] cursor-pointer"
                                                 } else {
-                                                    "no-depth flex h-full w-full items-center gap-3 rounded-[12px] bg-[#5E141B]/40 px-3.5 text-left text-[15.5px] font-semibold text-[#F5EEDB] outline-none transition-colors duration-150 hover:text-[#F4D160] focus-visible:ring-2 focus-visible:ring-[#C9A24A] cursor-pointer"
+                                                    "no-depth flex h-full w-full items-center gap-3 rounded-[12px] bg-[#5E141B]/40 px-3.5 text-left text-[15.5px] font-semibold text-[#F5EEDB] outline-none transition-colors duration-75 hover:text-[#F4D160] focus-visible:ring-2 focus-visible:ring-[#C9A24A] cursor-pointer"
                                                 }
                                             }
                                         >

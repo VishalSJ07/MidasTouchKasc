@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import InstitutionalHeader from './components/InstitutionalHeader';
 import Navbar from './components/Navbar';
 import DesktopDock from './components/DesktopDock';
@@ -11,6 +11,14 @@ import RegistrationForm from './components/RegistrationForm';
 import DelegatePassModal from './components/DelegatePassModal';
 import AdminDashboard from './components/AdminDashboard';
 import Footer from './components/Footer';
+import {
+  VALID_PAGES,
+  getBasePath,
+  pageHref,
+  routeFromPathname,
+  parseCurrentRoute,
+  pushRoute,
+} from './utils/routes';
 import {
   Settings,
   Scale,
@@ -28,8 +36,6 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 
-const VALID_PAGES = new Set(['home', 'events', 'about', 'gallery', 'contact', 'register', 'admin']);
-
 const PAGE_TITLES = {
   home: "Midas Touch — National Inter-Collegiate Conclave | Kongunadu Arts and Science College",
   events: "Events — Midas Touch",
@@ -41,18 +47,7 @@ const PAGE_TITLES = {
 };
 
 function parseRoute() {
-  const rawHash = (window.location.hash || '').replace(/^#\/?/, '').trim().toLowerCase();
-  if (rawHash) {
-    const hashKey = rawHash.split(/[/?]/)[0];
-    if (VALID_PAGES.has(hashKey)) return hashKey;
-  }
-  const pathSeg = (window.location.pathname || '')
-    .replace(/\/+$/, '')
-    .split('/')
-    .pop()
-    ?.toLowerCase();
-  if (pathSeg && VALID_PAGES.has(pathSeg)) return pathSeg;
-  return 'home';
+  return parseCurrentRoute();
 }
 
 const FALLBACK_EVENTS = [
@@ -165,6 +160,8 @@ export default function App() {
     active: false,
     pointerId: null,
     startY: 0,
+    rectTop: 0,
+    rectHeight: 0,
     moved: false,
     lastSlot: 0,
     lastIndex: -1,
@@ -181,9 +178,7 @@ export default function App() {
     setSavedScrollY(y);
     setMobileMenuLocked(true);
     window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(() => {
-        setMobileMenuOpen(true);
-      });
+      setMobileMenuOpen(true);
     });
   }, []);
 
@@ -196,6 +191,8 @@ export default function App() {
       active: false,
       pointerId: null,
       startY: 0,
+      rectTop: 0,
+      rectHeight: 0,
       moved: false,
       lastSlot: 0,
       lastIndex: -1,
@@ -214,7 +211,7 @@ export default function App() {
       setMobileMenuLocked(false);
       closeTimerRef.current = null;
       window.scrollTo({ top: resetScroll ? 0 : savedScrollRef.current, behavior: 'auto' });
-    }, 420);
+    }, 275);
   }, []);
 
   const handleDockPreviewChange = useCallback(
@@ -265,7 +262,7 @@ export default function App() {
         el.style.transform = `translate3d(${delta * 100}%, 0, 0)`;
       } else {
         const delta = idx - settlingTarget;
-        el.style.transition = 'transform 300ms cubic-bezier(0.22, 1, 0.36, 1)';
+        el.style.transition = 'transform 210ms cubic-bezier(0.2, 0.9, 0.25, 1)';
         el.style.transform = `translate3d(${delta * 100}%, 0, 0)`;
       }
     });
@@ -335,21 +332,15 @@ export default function App() {
           deckSettleTimerRef.current = null;
           const savedY = prev.savedScrollY;
           if (willChange && targetItem) {
-            const pathSeg = (window.location.pathname || '').replace(/\/+$/, '').split('/').pop()?.toLowerCase();
-            if (pathSeg && VALID_PAGES.has(pathSeg) && pathSeg !== 'index.html') {
-              const basePath = window.location.pathname.slice(0, window.location.pathname.length - pathSeg.length);
-              window.history.pushState({}, '', `${basePath}#${targetItem.id}`);
-            } else if (window.location.hash !== `#${targetItem.id}`) {
-              window.location.hash = `#${targetItem.id}`;
-            }
             setMobileSlideDir('settled');
+            pushRoute(targetItem.id);
             setCurrentView(targetItem.id);
             window.scrollTo({ top: 0, behavior: 'auto' });
           } else {
             window.scrollTo({ top: savedY, behavior: 'auto' });
           }
           setDeckState(null);
-        }, 320);
+        }, 225);
         return {
           ...prev,
           phase: 'settling',
@@ -392,18 +383,12 @@ export default function App() {
       });
       deckSettleTimerRef.current = window.setTimeout(() => {
         deckSettleTimerRef.current = null;
-        const pathSeg = (window.location.pathname || '').replace(/\/+$/, '').split('/').pop()?.toLowerCase();
-        if (pathSeg && VALID_PAGES.has(pathSeg) && pathSeg !== 'index.html') {
-          const basePath = window.location.pathname.slice(0, window.location.pathname.length - pathSeg.length);
-          window.history.pushState({}, '', `${basePath}#${targetId}`);
-        } else if (window.location.hash !== `#${targetId}`) {
-          window.location.hash = `#${targetId}`;
-        }
         setMobileSlideDir('settled');
+        pushRoute(targetId);
         setCurrentView(targetId);
         window.scrollTo({ top: 0, behavior: 'auto' });
         setDeckState(null);
-      }, 320);
+      }, 225);
     },
     [currentView, applyDeckCardTransforms]
   );
@@ -446,15 +431,55 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    // Normalize any legacy #page hash URLs into clean path URLs on mount
+    if (window.location.hash) {
+      const hashRoute = parseCurrentRoute();
+      if (VALID_PAGES.has(hashRoute)) {
+        window.history.replaceState({}, '', pageHref(hashRoute));
+      }
+    }
+
     const syncRoute = () => {
       setCurrentView(parseRoute());
       window.scrollTo({ top: 0, behavior: 'auto' });
     };
+
+    const onDocumentClick = (e) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+        return;
+      }
+      const anchor = e.target?.closest?.('a[href]');
+      if (!anchor || anchor.hasAttribute('download')) return;
+      const targetAttr = anchor.getAttribute('target');
+      if (targetAttr && targetAttr !== '_self') return;
+      const rawHref = anchor.getAttribute('href') || '';
+      if (!rawHref || rawHref.startsWith('mailto:') || rawHref.startsWith('tel:') || rawHref.startsWith('#')) {
+        return;
+      }
+      let url;
+      try {
+        url = new URL(anchor.href, window.location.origin);
+      } catch {
+        return;
+      }
+      if (url.origin !== window.location.origin) return;
+      const base = getBasePath();
+      if (base && !url.pathname.startsWith(base)) return;
+      const page = routeFromPathname(url.pathname);
+      if (!page) return;
+      e.preventDefault();
+      pushRoute(page);
+      setCurrentView(page);
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    };
+
     window.addEventListener('hashchange', syncRoute);
     window.addEventListener('popstate', syncRoute);
+    document.addEventListener('click', onDocumentClick);
     return () => {
       window.removeEventListener('hashchange', syncRoute);
       window.removeEventListener('popstate', syncRoute);
+      document.removeEventListener('click', onDocumentClick);
     };
   }, []);
 
@@ -463,14 +488,7 @@ export default function App() {
   }, [currentView]);
 
   const navigateToPage = (page) => {
-    const target = VALID_PAGES.has(page) ? page : 'home';
-    const pathSeg = (window.location.pathname || '').replace(/\/+$/, '').split('/').pop()?.toLowerCase();
-    if (pathSeg && VALID_PAGES.has(pathSeg) && pathSeg !== 'index.html') {
-      const basePath = window.location.pathname.slice(0, window.location.pathname.length - pathSeg.length);
-      window.history.pushState({}, '', `${basePath}#${target}`);
-    } else if (window.location.hash !== `#${target}`) {
-      window.location.hash = `#${target}`;
-    }
+    const target = pushRoute(page);
     setCurrentView(target);
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
@@ -530,6 +548,20 @@ export default function App() {
     return true;
   });
 
+  const drawerActiveIndex = MOBILE_DRAWER_ITEMS.findIndex((item) => item.id === currentView);
+  const isDrawerDragging = drawerDragHighlightIndex !== null;
+  const drawerHighlightedIndex = isDrawerDragging ? drawerDragHighlightIndex : drawerActiveIndex;
+  const showDrawerCapsule = isDrawerDragging || drawerActiveIndex >= 0;
+  const drawerRestingSlot = Math.max(0, drawerActiveIndex);
+
+  useLayoutEffect(() => {
+    const el = drawerCapsuleRef.current;
+    if (!el || (drawerDragRef.current.active && drawerDragRef.current.moved)) return;
+    el.style.transition = 'transform 180ms cubic-bezier(0.2, 0.9, 0.25, 1), opacity 140ms ease';
+    el.style.opacity = showDrawerCapsule ? '1' : '0';
+    el.style.transform = `translate3d(0, ${drawerRestingSlot * 100}%, 0) scale(1)`;
+  }, [drawerRestingSlot, showDrawerCapsule, isDrawerDragging]);
+
   if (currentView === 'admin') {
     return (
       <MotionConfig reducedMotion="user">
@@ -578,7 +610,7 @@ export default function App() {
 
   const exploreCards = [
     {
-      href: '#events',
+      href: pageHref('events'),
       title: 'Events',
       desc: events.length > 0
         ? `Explore ${events.length} competition${events.length === 1 ? '' : 's'}, categories, rules, and venues.`
@@ -586,19 +618,19 @@ export default function App() {
       Icon: Trophy,
     },
     {
-      href: '#about',
+      href: pageHref('about'),
       title: 'About & Schedule',
       desc: 'Learn about KASC and the three-day conclave schedule.',
       Icon: Calendar,
     },
     {
-      href: '#gallery',
+      href: pageHref('gallery'),
       title: 'Gallery',
       desc: 'Stage moments, competitions, and highlights from the conclave.',
       Icon: Camera,
     },
     {
-      href: '#contact',
+      href: pageHref('contact'),
       title: 'Contact',
       desc: 'Reach coordinators, the college office, and view the campus map.',
       Icon: Phone,
@@ -623,59 +655,75 @@ export default function App() {
     closeMobileMenu(changed);
   };
 
-  const drawerSlotFromClientY = (clientY) => {
-    const el = drawerTrackRef.current;
-    if (!el) return 0;
-    const rect = el.getBoundingClientRect();
-    if (!rect.height) return 0;
-    const slotHeight = rect.height / MOBILE_DRAWER_ITEMS.length;
-    const raw = (clientY - rect.top) / slotHeight - 0.5;
+  const drawerSlotFromClientY = (clientY, rectTop, rectHeight) => {
+    if (!rectHeight) return 0;
+    const slotHeight = rectHeight / MOBILE_DRAWER_ITEMS.length;
+    const raw = (clientY - rectTop) / slotHeight - 0.5;
     return Math.max(0, Math.min(MOBILE_DRAWER_LAST_INDEX, raw));
+  };
+
+  const applyDrawerCapsuleDrag = (slot) => {
+    const el = drawerCapsuleRef.current;
+    if (!el) return;
+    el.style.opacity = '1';
+    el.style.transform = `translate3d(0, ${slot * 100}%, 0) scale(1.02)`;
+  };
+
+  const snapDrawerCapsule = (slot, visible = true) => {
+    const el = drawerCapsuleRef.current;
+    if (!el) return;
+    el.style.transition = 'transform 180ms cubic-bezier(0.2, 0.9, 0.25, 1), opacity 140ms ease';
+    el.style.opacity = visible ? '1' : '0';
+    el.style.transform = `translate3d(0, ${slot * 100}%, 0) scale(1)`;
   };
 
   const handleDrawerPointerDown = (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     if (!mobileMenuOpen) return;
+    const track = drawerTrackRef.current;
+    if (!track) return;
+    const rect = track.getBoundingClientRect();
     drawerSuppressClickRef.current = false;
-    const initialSlot = drawerSlotFromClientY(e.clientY);
+    const initialSlot = drawerSlotFromClientY(e.clientY, rect.top, rect.height);
     drawerDragRef.current = {
       active: true,
       pointerId: e.pointerId,
       startY: e.clientY,
+      rectTop: rect.top,
+      rectHeight: rect.height,
       moved: false,
       lastSlot: initialSlot,
       lastIndex: Math.round(initialSlot),
     };
   };
 
-  const applyDrawerCapsuleTransform = (slot, dragging) => {
-    const el = drawerCapsuleRef.current;
-    if (!el) return;
-    el.style.transition = dragging
-      ? 'none'
-      : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)';
-    el.style.transform = `translate3d(0, ${slot * 100}%, 0) scale(${dragging ? 1.025 : 1})`;
-  };
-
   const handleDrawerPointerMove = (e) => {
     const drag = drawerDragRef.current;
     if (!drag.active || drag.pointerId !== e.pointerId) return;
 
-    const dy = Math.abs(e.clientY - drag.startY);
+    const nextSlot = drawerSlotFromClientY(e.clientY, drag.rectTop, drag.rectHeight);
+    const nextIdx = Math.max(0, Math.min(MOBILE_DRAWER_LAST_INDEX, Math.round(nextSlot)));
+
     if (!drag.moved) {
-      if (dy < 6) return;
+      if (Math.abs(e.clientY - drag.startY) < 3) return;
       drag.moved = true;
+      drag.lastSlot = nextSlot;
+      drag.lastIndex = nextIdx;
       drawerSuppressClickRef.current = true;
       try {
         drawerTrackRef.current?.setPointerCapture(e.pointerId);
       } catch {
         // Ignore capture errors
       }
-      setDrawerDragHighlightIndex(drag.lastIndex);
+      if (drawerCapsuleRef.current) {
+        drawerCapsuleRef.current.style.transition = 'none';
+      }
+      applyDrawerCapsuleDrag(nextSlot);
+      setDrawerDragHighlightIndex(nextIdx);
+      setPreviewPage(MOBILE_DRAWER_ITEMS[nextIdx].id);
+      return;
     }
 
-    const nextSlot = drawerSlotFromClientY(e.clientY);
-    const nextIdx = Math.max(0, Math.min(MOBILE_DRAWER_LAST_INDEX, Math.round(nextSlot)));
     drag.lastSlot = nextSlot;
 
     // Coalesce capsule transform writes onto native display vsync (60/90/120/144Hz)
@@ -683,7 +731,7 @@ export default function App() {
       drawerRafRef.current = window.requestAnimationFrame(() => {
         drawerRafRef.current = null;
         if (drawerDragRef.current.active && drawerDragRef.current.moved) {
-          applyDrawerCapsuleTransform(drawerDragRef.current.lastSlot, true);
+          applyDrawerCapsuleDrag(drawerDragRef.current.lastSlot);
         }
       });
     }
@@ -722,6 +770,8 @@ export default function App() {
       active: false,
       pointerId: null,
       startY: 0,
+      rectTop: 0,
+      rectHeight: 0,
       moved: false,
       lastSlot: 0,
       lastIndex: -1,
@@ -729,23 +779,18 @@ export default function App() {
 
     if (wasMoved && shouldCommit) {
       const targetItem = MOBILE_DRAWER_ITEMS[targetIdx];
-      applyDrawerCapsuleTransform(targetIdx, false);
+      snapDrawerCapsule(targetIdx, true);
       setDrawerDragHighlightIndex(null);
       setPreviewPage(null);
       if (targetItem) {
         handleMobileNavSelect(targetItem.id);
       }
     } else {
-      applyDrawerCapsuleTransform(Math.max(0, drawerActiveIndex), false);
+      snapDrawerCapsule(drawerRestingSlot, drawerActiveIndex >= 0);
       setDrawerDragHighlightIndex(null);
       setPreviewPage(null);
     }
   };
-
-  const drawerActiveIndex = MOBILE_DRAWER_ITEMS.findIndex((item) => item.id === currentView);
-  const isDrawerDragging = drawerDragHighlightIndex !== null;
-  const drawerHighlightedIndex = isDrawerDragging ? drawerDragHighlightIndex : drawerActiveIndex;
-  const showDrawerCapsule = isDrawerDragging || drawerActiveIndex >= 0;
 
   return (
     <MotionConfig reducedMotion="user">
@@ -796,7 +841,8 @@ export default function App() {
             onPointerMove={handleDrawerPointerMove}
             onPointerUp={(e) => finishDrawerDrag(e, true)}
             onPointerCancel={(e) => finishDrawerDrag(e, false)}
-            style={{ touchAction: 'none', WebkitTouchCallout: 'none' }}
+            onLostPointerCapture={(e) => finishDrawerDrag(e, false)}
+            style={{ touchAction: 'none', overscrollBehavior: 'contain', WebkitTouchCallout: 'none' }}
             className="mt-mobile-drawer-inner relative my-auto flex select-none flex-col"
           >
             {/* Idle gold backing aligned strictly to slot 6 (Register) */}
@@ -818,29 +864,22 @@ export default function App() {
               className="pointer-events-none absolute inset-x-2 z-0 h-px bg-[#E8C56E]/25"
             />
 
-            {/* Single sliding active enamel capsule (direct rAF GPU transform while dragging) */}
-            {showDrawerCapsule && (
+            {/* Single sliding active enamel capsule (always mounted; imperative rAF GPU transform while dragging) */}
+            <div
+              ref={drawerCapsuleRef}
+              aria-hidden="true"
+              style={{
+                height: `calc(100% / ${MOBILE_DRAWER_ITEMS.length})`,
+                backfaceVisibility: 'hidden',
+                opacity: showDrawerCapsule ? 1 : 0,
+              }}
+              className="pointer-events-none absolute inset-x-0 top-0 z-10 py-1 will-change-transform"
+            >
               <div
-                ref={drawerCapsuleRef}
-                aria-hidden="true"
-                style={{
-                  height: `calc(100% / ${MOBILE_DRAWER_ITEMS.length})`,
-                  backfaceVisibility: 'hidden',
-                  transform: isDrawerDragging
-                    ? `translate3d(0, ${drawerDragHighlightIndex * 100}%, 0) scale(1.025)`
-                    : `translate3d(0, ${Math.max(0, drawerActiveIndex) * 100}%, 0) scale(1)`,
-                  transition: isDrawerDragging
-                    ? 'none'
-                    : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
-                }}
-                className="pointer-events-none absolute inset-x-0 top-0 z-10 py-1 will-change-transform"
-              >
-                <div
-                  style={DRAWER_CAPSULE_STYLE}
-                  className="h-full w-full rounded-[12px] border border-[#C9A24A]/70"
-                />
-              </div>
-            )}
+                style={DRAWER_CAPSULE_STYLE}
+                className="h-full w-full rounded-[12px] border border-[#C9A24A]/70"
+              />
+            </div>
 
             {MOBILE_DRAWER_ITEMS.map(({ id, label, Icon }, index) => {
               const isRegister = id === 'register';
@@ -861,7 +900,7 @@ export default function App() {
                       }
                       handleMobileNavSelect(id);
                     }}
-                    className={`no-depth flex h-full w-full items-center gap-3 rounded-[12px] px-3.5 text-left text-[15.5px] outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-[#C9A24A] cursor-pointer ${
+                    className={`no-depth flex h-full w-full items-center gap-3 rounded-[12px] px-3.5 text-left text-[15.5px] outline-none transition-colors duration-75 focus-visible:ring-2 focus-visible:ring-[#C9A24A] cursor-pointer ${
                       isHighlighted
                         ? 'font-bold text-[#F4D160]'
                         : isRegister
@@ -1282,7 +1321,7 @@ export default function App() {
                     Register now
                   </button>
                   <a
-                    href="#events"
+                    href={pageHref('events')}
                     className="btn-depth ui-transition inline-flex h-11 items-center justify-center rounded-[5px] border border-[#C9A24A] bg-[#F4EBDA] px-6 text-[15px] font-semibold text-[#4E1017] hover:bg-[#FFF9ED]"
                   >
                     View events

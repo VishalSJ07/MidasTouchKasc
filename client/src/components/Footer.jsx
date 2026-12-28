@@ -1,4 +1,5 @@
 import React from 'react';
+import { pageHref } from '../utils/routes';
 import { motion } from 'framer-motion';
 
 export default function Footer({ topColor = '#E8DAC0' }) {
@@ -67,32 +68,32 @@ export default function Footer({ topColor = '#E8DAC0' }) {
             </p>
             <ul className="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 text-[14px]">
               <li>
-                <a href="#home" className="ui-transition hover:text-[#E4C26B]">
+                <a href={pageHref('home')} className="ui-transition hover:text-[#E4C26B]">
                   Home
                 </a>
               </li>
               <li>
-                <a href="#register" className="ui-transition hover:text-[#E4C26B]">
+                <a href={pageHref('register')} className="ui-transition hover:text-[#E4C26B]">
                   Register
                 </a>
               </li>
               <li>
-                <a href="#events" className="ui-transition hover:text-[#E4C26B]">
+                <a href={pageHref('events')} className="ui-transition hover:text-[#E4C26B]">
                   Events
                 </a>
               </li>
               <li>
-                <a href="#contact" className="ui-transition hover:text-[#E4C26B]">
+                <a href={pageHref('contact')} className="ui-transition hover:text-[#E4C26B]">
                   Contact
                 </a>
               </li>
               <li>
-                <a href="#about" className="ui-transition hover:text-[#E4C26B]">
+                <a href={pageHref('about')} className="ui-transition hover:text-[#E4C26B]">
                   About
                 </a>
               </li>
               <li>
-                <a href="#gallery" className="ui-transition hover:text-[#E4C26B]">
+                <a href={pageHref('gallery')} className="ui-transition hover:text-[#E4C26B]">
                   Gallery
                 </a>
               </li>

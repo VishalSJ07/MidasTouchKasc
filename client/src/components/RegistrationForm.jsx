@@ -134,62 +134,10 @@ function ScrollCylinder({ position, rollTextureY, scaleY, glintX, glintOpacity }
   );
 }
 
-function WaxSealStamp({ hasUnrolled, shouldReduceMotion }) {
-  return (
-    <motion.svg
-      initial={shouldReduceMotion ? false : { opacity: 0, scale: 1.42, rotate: -18 }}
-      animate={
-        hasUnrolled
-          ? { opacity: 1, scale: 1, rotate: 0 }
-          : { opacity: 0, scale: 1.42, rotate: -18 }
-      }
-      transition={
-        shouldReduceMotion
-          ? { duration: 0 }
-          : { delay: 0.78, type: 'spring', stiffness: 360, damping: 20 }
-      }
-      whileHover={{ rotate: -8, scale: 1.06 }}
-      viewBox="0 0 88 88"
-      aria-hidden="true"
-      className="h-12 w-12 shrink-0 select-none drop-shadow-[0_3px_6px_rgba(38,10,12,0.45)] sm:h-[72px] sm:w-[72px]"
-    >
-      <defs>
-        <radialGradient id="waxGrad" cx="38%" cy="35%" r="65%">
-          <stop offset="0%" stopColor="#A8242F" />
-          <stop offset="70%" stopColor="#77141E" />
-          <stop offset="100%" stopColor="#4F0B12" />
-        </radialGradient>
-      </defs>
-      {/* Scalloped Wax Perimeter */}
-      <path
-        d="M44 4 L51 8 L59 6 L63 13 L71 14 L73 22 L80 26 L78 34 L84 40 L79 47 L82 55 L75 60 L75 68 L67 70 L64 78 L56 76 L51 83 L44 79 L37 83 L32 76 L24 78 L21 70 L13 68 L13 60 L6 55 L9 47 L4 40 L10 34 L8 26 L15 22 L17 14 L25 13 L29 6 L37 8 Z"
-        fill="url(#waxGrad)"
-        stroke="#46090F"
-        strokeWidth="1.5"
-      />
-      <circle cx="44" cy="44" r="27" fill="none" stroke="#D5AE58" strokeWidth="1.5" opacity="0.85" />
-      <circle cx="44" cy="44" r="23" fill="none" stroke="#3E080D" strokeWidth="1" opacity="0.55" />
-      {/* Stone / Wax Seal Perimeter */}
-      <text
-        x="44"
-        y="52"
-        textAnchor="middle"
-        fill="#F4E2B5"
-        fontSize="24"
-        fontWeight="700"
-        style={{ fontFamily: "'Playfair Display', 'Lora', Georgia, serif" }}
-      >
-        MT
-      </text>
-    </motion.svg>
-  );
-}
-
 export default function RegistrationForm({ events = [], preselectedEventId = null, onSuccess }) {
   const shouldReduceMotion = useReducedMotion();
   const scrollRef = useRef(null);
   const isInView = useInView(scrollRef, { once: true, amount: 0.12 });
-  const hasUnrolled = Boolean(shouldReduceMotion) || isInView;
 
   const unrollProgress = useMotionValue(shouldReduceMotion ? 1 : 0);
   const scrollClipPath = useTransform(unrollProgress, (p) =>
@@ -922,14 +870,14 @@ export default function RegistrationForm({ events = [], preselectedEventId = nul
                   {renderFieldError('acceptedRules')}
                 </div>
 
-                {/* Submit Row + Crimson Wax Seal */}
-                <div className="flex items-center justify-between gap-3 pt-2 sm:gap-4">
+                {/* Submit Row */}
+                <div className="pt-2">
                   <motion.button
                     type="submit"
                     disabled={loading || events.length === 0}
                     whileHover={loading || events.length === 0 ? undefined : { scale: 1.015, y: -1 }}
                     whileTap={loading || events.length === 0 ? undefined : { scale: 0.985 }}
-                    className={`ui-transition inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-[5px] border px-4 text-[14.5px] font-semibold whitespace-nowrap sm:px-6 sm:text-[16px] ${
+                    className={`ui-transition inline-flex h-12 w-full items-center justify-center gap-2 rounded-[5px] border px-4 text-[14.5px] font-semibold whitespace-nowrap sm:px-6 sm:text-[16px] ${
                       events.length === 0
                         ? 'cursor-not-allowed border-[#B4A075] bg-[#D6C59E] text-[#4C3D2E]'
                         : 'cursor-pointer border-[#C9A24A] bg-[#7D1822] text-[#FAF1DC] hover:bg-[#961D29]'
@@ -944,8 +892,6 @@ export default function RegistrationForm({ events = [], preselectedEventId = nul
                       <span>Complete registration</span>
                     )}
                   </motion.button>
-
-                  <WaxSealStamp hasUnrolled={hasUnrolled} shouldReduceMotion={Boolean(shouldReduceMotion)} />
                 </div>
               </form>
             </div>

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Menu, X } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { pageHref } from '../utils/routes';
 
 export default function Navbar({
   mobileMenuOpen = false,
@@ -14,7 +15,7 @@ export default function Navbar({
       transition={{ duration: 0.38, delay: 0.1 }}
       className="sticky top-0 z-40 border-b border-[#C9A24A]/65 bg-[#581219] shadow-sm"
     >
-      <div className="site-container flex h-[63px] items-center justify-between gap-4 md:justify-center">
+      <div className="site-container flex h-[63px] items-center justify-between md:justify-center md:gap-4">
         <span aria-hidden="true" className="hidden items-center gap-2.5 md:flex">
           <span className="h-px w-16 bg-[#C9A24A]/55 lg:w-28" />
           <span className="h-1.5 w-1.5 rotate-45 bg-[#E8C56E]" />
@@ -22,20 +23,22 @@ export default function Navbar({
 
         {/* Brand */}
         <motion.a
-          href="#home"
+          href={pageHref('home')}
           whileHover={{ scale: 1.03 }}
           whileTap={{ scale: 0.98 }}
-          className="ui-transition flex items-center gap-2 whitespace-nowrap font-royal-serif text-[18px] font-bold tracking-wide text-[#E8C56E] hover:text-[#F6DF9C] sm:gap-2.5 sm:text-[21px]"
+          className="ui-transition flex flex-1 items-center whitespace-nowrap font-royal-serif text-[18px] font-bold tracking-wide text-[#E8C56E] hover:text-[#F6DF9C] sm:text-[21px] md:flex-none md:gap-2.5"
         >
-          <img
-            src={`${import.meta.env.BASE_URL}assets/midas-touch-logo.webp`}
-            alt="Midas Touch logo"
-            width={40}
-            height={40}
-            decoding="async"
-            className="h-8.5 w-8.5 shrink-0 rounded-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)] sm:h-10 sm:w-10"
-          />
-          <span>Midas Touch</span>
+          <span className="flex w-10 shrink-0 items-center justify-start md:w-auto">
+            <img
+              src={`${import.meta.env.BASE_URL}assets/midas-touch-logo.webp`}
+              alt="Midas Touch logo"
+              width={40}
+              height={40}
+              decoding="async"
+              className="h-8.5 w-8.5 shrink-0 rounded-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)] sm:h-10 sm:w-10"
+            />
+          </span>
+          <span className="flex-1 text-center md:flex-none md:text-left">Midas Touch</span>
         </motion.a>
 
         <span aria-hidden="true" className="hidden items-center gap-2.5 md:flex">

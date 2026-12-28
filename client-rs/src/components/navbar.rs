@@ -11,25 +11,27 @@ pub fn Navbar(
             aria-label="Primary"
             class="mt-anim-fade-down sticky top-0 z-40 border-b border-[#C9A24A]/65 bg-[#581219] shadow-sm"
         >
-            <div class="site-container flex h-[63px] items-center justify-between gap-4 md:justify-center">
+            <div class="site-container flex h-[63px] items-center justify-between md:justify-center md:gap-4">
                 <span aria-hidden="true" class="hidden items-center gap-2.5 md:flex">
                     <span class="h-px w-16 bg-[#C9A24A]/55 lg:w-28" />
                     <span class="h-1.5 w-1.5 rotate-45 bg-[#E8C56E]" />
                 </span>
 
                 <a
-                    href="#home"
-                    class="ui-transition mt-btn-hover flex items-center gap-2 whitespace-nowrap font-royal-serif text-[18px] font-bold tracking-wide text-[#E8C56E] hover:text-[#F6DF9C] sm:gap-2.5 sm:text-[21px]"
+                    href="/"
+                    class="ui-transition mt-btn-hover flex flex-1 items-center whitespace-nowrap font-royal-serif text-[18px] font-bold tracking-wide text-[#E8C56E] hover:text-[#F6DF9C] sm:text-[21px] md:flex-none md:gap-2.5"
                 >
-                    <img
-                        src="assets/midas-touch-logo.webp"
-                        alt="Midas Touch logo"
-                        width="40"
-                        height="40"
-                        decoding="async"
-                        class="h-8.5 w-8.5 shrink-0 rounded-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)] sm:h-10 sm:w-10"
-                    />
-                    <span>"Midas Touch"</span>
+                    <span class="flex w-10 shrink-0 items-center justify-start md:w-auto">
+                        <img
+                            src="assets/midas-touch-logo.webp"
+                            alt="Midas Touch logo"
+                            width="40"
+                            height="40"
+                            decoding="async"
+                            class="h-8.5 w-8.5 shrink-0 rounded-full object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)] sm:h-10 sm:w-10"
+                        />
+                    </span>
+                    <span class="flex-1 text-center md:flex-none md:text-left">"Midas Touch"</span>
                 </a>
 
                 <span aria-hidden="true" class="hidden items-center gap-2.5 md:flex">

@@ -189,7 +189,7 @@ pub fn Hero(on_register_click: Callback<()>) -> impl IntoView {
                         </button>
 
                         <a
-                            href="#events"
+                            href="/events"
                             class="btn-depth ui-transition mt-btn-hover inline-flex h-12 items-center justify-center rounded-[5px] border border-[#C9A24A] bg-[#F4EBDA] px-4 text-[14.5px] font-semibold text-[#4E1017] hover:bg-[#FFF9ED] sm:h-11 sm:px-6 sm:text-[15px]"
                         >
                             "View events"
