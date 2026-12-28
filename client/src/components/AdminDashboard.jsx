@@ -229,6 +229,8 @@ function AdminSidebarNav({ activeTab, onSelectTab, onPreviewTab, ariaLabel }) {
   const trackRef = React.useRef(null);
   const capsuleRef = React.useRef(null);
   const rafRef = React.useRef(null);
+  const clickResetTimerRef = React.useRef(null);
+  const dragCleanupRef = React.useRef(null);
   const suppressClickRef = React.useRef(false);
   const dragRef = React.useRef({
     active: false,
@@ -253,6 +255,8 @@ function AdminSidebarNav({ activeTab, onSelectTab, onPreviewTab, ariaLabel }) {
   useEffect(() => {
     return () => {
       if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
+      if (clickResetTimerRef.current) window.clearTimeout(clickResetTimerRef.current);
+      dragCleanupRef.current?.();
     };
   }, []);
 
@@ -289,8 +293,13 @@ function AdminSidebarNav({ activeTab, onSelectTab, onPreviewTab, ariaLabel }) {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const track = trackRef.current;
     if (!track) return;
-    const rect = track.getBoundingClientRect();
+    dragCleanupRef.current?.();
+    if (clickResetTimerRef.current) {
+      window.clearTimeout(clickResetTimerRef.current);
+      clickResetTimerRef.current = null;
+    }
     suppressClickRef.current = false;
+    const rect = track.getBoundingClientRect();
     const init = slotFromClientY(e.clientY, rect.top, rect.height);
     dragRef.current = {
       active: true,
@@ -302,97 +311,102 @@ function AdminSidebarNav({ activeTab, onSelectTab, onPreviewTab, ariaLabel }) {
       lastSlot: init,
       lastIndex: Math.round(init),
     };
-  };
 
-  const handlePointerMove = (e) => {
-    const drag = dragRef.current;
-    if (!drag.active || drag.pointerId !== e.pointerId) return;
+    const onMove = (ev) => {
+      const drag = dragRef.current;
+      if (!drag.active || drag.pointerId !== ev.pointerId) return;
 
-    const nextSlot = slotFromClientY(e.clientY, drag.rectTop, drag.rectHeight);
-    const nextIdx = Math.max(0, Math.min(SIDEBAR_LAST_INDEX, Math.round(nextSlot)));
+      const nextSlot = slotFromClientY(ev.clientY, drag.rectTop, drag.rectHeight);
+      const nextIdx = Math.max(0, Math.min(SIDEBAR_LAST_INDEX, Math.round(nextSlot)));
 
-    if (!drag.moved) {
-      if (Math.abs(e.clientY - drag.startY) < 3) return;
-      drag.moved = true;
-      drag.lastSlot = nextSlot;
-      drag.lastIndex = nextIdx;
-      suppressClickRef.current = true;
-      try {
-        trackRef.current?.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore capture errors
-      }
-      if (capsuleRef.current) {
-        capsuleRef.current.style.transition = 'none';
-      }
-      applyCapsuleDrag(nextSlot);
-      setDragHighlightIndex(nextIdx);
-      onPreviewTab?.(SIDEBAR_ITEMS[nextIdx].id);
-      return;
-    }
-
-    drag.lastSlot = nextSlot;
-
-    if (rafRef.current === null) {
-      rafRef.current = window.requestAnimationFrame(() => {
-        rafRef.current = null;
-        if (dragRef.current.active && dragRef.current.moved) {
-          applyCapsuleDrag(dragRef.current.lastSlot);
+      if (!drag.moved) {
+        if (Math.abs(ev.clientY - drag.startY) < 3) return;
+        if (ev.cancelable) ev.preventDefault();
+        drag.moved = true;
+        drag.lastSlot = nextSlot;
+        drag.lastIndex = nextIdx;
+        suppressClickRef.current = true;
+        if (capsuleRef.current) {
+          capsuleRef.current.style.transition = 'none';
         }
-      });
-    }
-
-    if (nextIdx !== drag.lastIndex) {
-      drag.lastIndex = nextIdx;
-      setDragHighlightIndex(nextIdx);
-      onPreviewTab?.(SIDEBAR_ITEMS[nextIdx].id);
-    }
-  };
-
-  const finishDrag = (e, shouldCommit) => {
-    const drag = dragRef.current;
-    if (!drag.active || drag.pointerId !== e.pointerId) return;
-
-    if (rafRef.current !== null) {
-      window.cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-
-    const wasMoved = drag.moved;
-    const targetIdx = Math.max(0, Math.min(SIDEBAR_LAST_INDEX, Math.round(drag.lastSlot)));
-
-    if (wasMoved) {
-      try {
-        trackRef.current?.releasePointerCapture(e.pointerId);
-      } catch {
-        // Ignore release errors
+        applyCapsuleDrag(nextSlot);
+        setDragHighlightIndex(nextIdx);
+        onPreviewTab?.(SIDEBAR_ITEMS[nextIdx].id);
+      } else {
+        if (ev.cancelable) ev.preventDefault();
+        drag.lastSlot = nextSlot;
+        if (rafRef.current === null) {
+          rafRef.current = window.requestAnimationFrame(() => {
+            rafRef.current = null;
+            if (dragRef.current.active && dragRef.current.moved) {
+              applyCapsuleDrag(dragRef.current.lastSlot);
+            }
+          });
+        }
+        if (nextIdx !== drag.lastIndex) {
+          drag.lastIndex = nextIdx;
+          setDragHighlightIndex(nextIdx);
+          onPreviewTab?.(SIDEBAR_ITEMS[nextIdx].id);
+        }
       }
-      window.setTimeout(() => {
-        suppressClickRef.current = false;
-      }, 0);
-    }
-
-    dragRef.current = {
-      active: false,
-      pointerId: null,
-      startY: 0,
-      rectTop: 0,
-      rectHeight: 0,
-      moved: false,
-      lastSlot: 0,
-      lastIndex: -1,
     };
 
-    if (wasMoved) {
-      snapCapsule(shouldCommit ? targetIdx : activeIndex);
-      setDragHighlightIndex(null);
-      onPreviewTab?.(null);
-      if (shouldCommit) {
-        onSelectTab(SIDEBAR_ITEMS[targetIdx].id);
+    const finish = (ev, shouldCommit) => {
+      const drag = dragRef.current;
+      if (!drag.active || drag.pointerId !== ev.pointerId) return;
+
+      dragCleanupRef.current?.();
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
       }
-    } else {
-      setDragHighlightIndex(null);
-    }
+
+      const wasMoved = drag.moved;
+      const targetIdx = Math.max(0, Math.min(SIDEBAR_LAST_INDEX, Math.round(drag.lastSlot)));
+
+      if (wasMoved) {
+        if (clickResetTimerRef.current) window.clearTimeout(clickResetTimerRef.current);
+        clickResetTimerRef.current = window.setTimeout(() => {
+          clickResetTimerRef.current = null;
+          suppressClickRef.current = false;
+        }, 180);
+      }
+
+      dragRef.current = {
+        active: false,
+        pointerId: null,
+        startY: 0,
+        rectTop: 0,
+        rectHeight: 0,
+        moved: false,
+        lastSlot: 0,
+        lastIndex: -1,
+      };
+
+      if (wasMoved) {
+        snapCapsule(shouldCommit ? targetIdx : activeIndex);
+        setDragHighlightIndex(null);
+        onPreviewTab?.(null);
+        if (shouldCommit) {
+          onSelectTab(SIDEBAR_ITEMS[targetIdx].id);
+        }
+      } else {
+        setDragHighlightIndex(null);
+      }
+    };
+
+    const onUp = (ev) => finish(ev, true);
+    const onCancel = (ev) => finish(ev, false);
+
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    dragCleanupRef.current = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      dragCleanupRef.current = null;
+    };
   };
 
   return (
@@ -400,12 +414,8 @@ function AdminSidebarNav({ activeTab, onSelectTab, onPreviewTab, ariaLabel }) {
       ref={trackRef}
       aria-label={ariaLabel}
       onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={(e) => finishDrag(e, true)}
-      onPointerCancel={(e) => finishDrag(e, false)}
-      onLostPointerCapture={(e) => finishDrag(e, false)}
       style={{ touchAction: 'none', overscrollBehavior: 'contain', WebkitTouchCallout: 'none' }}
-      className="relative flex select-none flex-col"
+      className="mt-slide-track relative flex select-none flex-col"
     >
       {/* Shared sliding burgundy active pill (imperative rAF transform while dragging) */}
       <div
@@ -1473,7 +1483,7 @@ export default function AdminDashboard({ onBackToSite }) {
               exit={{ opacity: 0 }}
               transition={{ duration: 0.16, ease: 'easeOut' }}
               onClick={() => setMobileSidebarOpen(false)}
-              className="fixed inset-0 bg-[#1E1B26]/45"
+              className="fixed inset-0 bg-[#1E1B26]/30"
             />
             <motion.aside
               initial={{ x: '-100%' }}
@@ -1490,7 +1500,9 @@ export default function AdminDashboard({ onBackToSite }) {
               >
                 <X className="h-4 w-4" />
               </button>
-              {renderSidebarBody(() => setMobileSidebarOpen(false))}
+              {renderSidebarBody(() => {
+                window.setTimeout(() => setMobileSidebarOpen(false), 160);
+              })}
             </motion.aside>
           </div>
         )}

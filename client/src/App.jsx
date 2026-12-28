@@ -150,12 +150,15 @@ export default function App() {
   const savedScrollRef = useRef(0);
   const dockScrollSavedRef = useRef(null);
   const deckSlotRef = useRef(0);
+  const deckStateRef = useRef(null);
   const deckCardRefs = useRef({});
   const deckSettleTimerRef = useRef(null);
   const closeTimerRef = useRef(null);
   const drawerTrackRef = useRef(null);
   const drawerCapsuleRef = useRef(null);
   const drawerRafRef = useRef(null);
+  const drawerClickResetRef = useRef(null);
+  const drawerDragCleanupRef = useRef(null);
   const drawerDragRef = useRef({
     active: false,
     pointerId: null,
@@ -243,10 +246,16 @@ export default function App() {
   }, [mobileMenuOpen, openMobileMenu, closeMobileMenu]);
 
   useEffect(() => {
+    deckStateRef.current = deckState;
+  }, [deckState]);
+
+  useEffect(() => {
     return () => {
       if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
       if (drawerRafRef.current !== null) window.cancelAnimationFrame(drawerRafRef.current);
+      if (drawerClickResetRef.current) window.clearTimeout(drawerClickResetRef.current);
       if (deckSettleTimerRef.current) window.clearTimeout(deckSettleTimerRef.current);
+      drawerDragCleanupRef.current?.();
     };
   }, []);
 
@@ -313,41 +322,41 @@ export default function App() {
 
   const handleDockSwitchEnd = useCallback(
     (targetIdx, commit) => {
+      const prev = deckStateRef.current;
+      if (!prev) return;
       const clampedTarget = Math.max(0, Math.min(MOBILE_DRAWER_LAST_INDEX, targetIdx));
       const targetItem = MOBILE_DRAWER_ITEMS[clampedTarget];
       const willChange = Boolean(commit && targetItem && targetItem.id !== currentView);
+      const resolvedTarget = willChange ? clampedTarget : prev.startIdx;
+      const minVisible = Math.min(prev.baseIdx, resolvedTarget);
+      const safeBase = Math.max(0, Math.min(MOBILE_DRAWER_LAST_INDEX - 1, minVisible));
+      const savedY = prev.savedScrollY;
 
-      setDeckState((prev) => {
-        if (!prev) return null;
-        const resolvedTarget = willChange ? clampedTarget : prev.startIdx;
-        const minVisible = Math.min(prev.baseIdx, resolvedTarget);
-        const safeBase = Math.max(0, Math.min(MOBILE_DRAWER_LAST_INDEX - 1, minVisible));
-        window.requestAnimationFrame(() => {
-          applyDeckCardTransforms(deckSlotRef.current, resolvedTarget);
-        });
-        if (deckSettleTimerRef.current) {
-          window.clearTimeout(deckSettleTimerRef.current);
-        }
-        deckSettleTimerRef.current = window.setTimeout(() => {
-          deckSettleTimerRef.current = null;
-          const savedY = prev.savedScrollY;
-          if (willChange && targetItem) {
-            setMobileSlideDir('settled');
-            pushRoute(targetItem.id);
-            setCurrentView(targetItem.id);
-            window.scrollTo({ top: 0, behavior: 'auto' });
-          } else {
-            window.scrollTo({ top: savedY, behavior: 'auto' });
-          }
-          setDeckState(null);
-        }, 225);
-        return {
-          ...prev,
-          phase: 'settling',
-          baseIdx: safeBase,
-          targetIdx: resolvedTarget,
-        };
+      setDeckState({
+        ...prev,
+        phase: 'settling',
+        baseIdx: safeBase,
+        targetIdx: resolvedTarget,
       });
+
+      window.requestAnimationFrame(() => {
+        applyDeckCardTransforms(deckSlotRef.current, resolvedTarget);
+      });
+      if (deckSettleTimerRef.current) {
+        window.clearTimeout(deckSettleTimerRef.current);
+      }
+      deckSettleTimerRef.current = window.setTimeout(() => {
+        deckSettleTimerRef.current = null;
+        if (willChange && targetItem) {
+          setMobileSlideDir('settled');
+          pushRoute(targetItem.id);
+          setCurrentView(targetItem.id);
+          window.scrollTo({ top: 0, behavior: 'auto' });
+        } else {
+          window.scrollTo({ top: savedY, behavior: 'auto' });
+        }
+        setDeckState(null);
+      }, 225);
     },
     [currentView, applyDeckCardTransforms]
   );
@@ -393,7 +402,7 @@ export default function App() {
     [currentView, applyDeckCardTransforms]
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!deckState) return;
     if (deckState.phase === 'dragging') {
       applyDeckCardTransforms(deckSlotRef.current, null);
@@ -682,8 +691,13 @@ export default function App() {
     if (!mobileMenuOpen) return;
     const track = drawerTrackRef.current;
     if (!track) return;
-    const rect = track.getBoundingClientRect();
+    drawerDragCleanupRef.current?.();
+    if (drawerClickResetRef.current) {
+      window.clearTimeout(drawerClickResetRef.current);
+      drawerClickResetRef.current = null;
+    }
     drawerSuppressClickRef.current = false;
+    const rect = track.getBoundingClientRect();
     const initialSlot = drawerSlotFromClientY(e.clientY, rect.top, rect.height);
     drawerDragRef.current = {
       active: true,
@@ -695,101 +709,106 @@ export default function App() {
       lastSlot: initialSlot,
       lastIndex: Math.round(initialSlot),
     };
-  };
 
-  const handleDrawerPointerMove = (e) => {
-    const drag = drawerDragRef.current;
-    if (!drag.active || drag.pointerId !== e.pointerId) return;
+    const onMove = (ev) => {
+      const drag = drawerDragRef.current;
+      if (!drag.active || drag.pointerId !== ev.pointerId) return;
 
-    const nextSlot = drawerSlotFromClientY(e.clientY, drag.rectTop, drag.rectHeight);
-    const nextIdx = Math.max(0, Math.min(MOBILE_DRAWER_LAST_INDEX, Math.round(nextSlot)));
+      const nextSlot = drawerSlotFromClientY(ev.clientY, drag.rectTop, drag.rectHeight);
+      const nextIdx = Math.max(0, Math.min(MOBILE_DRAWER_LAST_INDEX, Math.round(nextSlot)));
 
-    if (!drag.moved) {
-      if (Math.abs(e.clientY - drag.startY) < 3) return;
-      drag.moved = true;
-      drag.lastSlot = nextSlot;
-      drag.lastIndex = nextIdx;
-      drawerSuppressClickRef.current = true;
-      try {
-        drawerTrackRef.current?.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore capture errors
-      }
-      if (drawerCapsuleRef.current) {
-        drawerCapsuleRef.current.style.transition = 'none';
-      }
-      applyDrawerCapsuleDrag(nextSlot);
-      setDrawerDragHighlightIndex(nextIdx);
-      setPreviewPage(MOBILE_DRAWER_ITEMS[nextIdx].id);
-      return;
-    }
-
-    drag.lastSlot = nextSlot;
-
-    // Coalesce capsule transform writes onto native display vsync (60/90/120/144Hz)
-    if (drawerRafRef.current === null) {
-      drawerRafRef.current = window.requestAnimationFrame(() => {
-        drawerRafRef.current = null;
-        if (drawerDragRef.current.active && drawerDragRef.current.moved) {
-          applyDrawerCapsuleDrag(drawerDragRef.current.lastSlot);
+      if (!drag.moved) {
+        if (Math.abs(ev.clientY - drag.startY) < 3) return;
+        if (ev.cancelable) ev.preventDefault();
+        drag.moved = true;
+        drag.lastSlot = nextSlot;
+        drag.lastIndex = nextIdx;
+        drawerSuppressClickRef.current = true;
+        if (drawerCapsuleRef.current) {
+          drawerCapsuleRef.current.style.transition = 'none';
         }
-      });
-    }
-
-    if (nextIdx !== drag.lastIndex || previewPage !== MOBILE_DRAWER_ITEMS[nextIdx].id) {
-      drag.lastIndex = nextIdx;
-      setDrawerDragHighlightIndex(nextIdx);
-      setPreviewPage(MOBILE_DRAWER_ITEMS[nextIdx].id);
-    }
-  };
-
-  const finishDrawerDrag = (e, shouldCommit) => {
-    const drag = drawerDragRef.current;
-    if (!drag.active || drag.pointerId !== e.pointerId) return;
-
-    if (drawerRafRef.current !== null) {
-      window.cancelAnimationFrame(drawerRafRef.current);
-      drawerRafRef.current = null;
-    }
-
-    const wasMoved = drag.moved;
-    const targetIdx = Math.max(0, Math.min(MOBILE_DRAWER_LAST_INDEX, Math.round(drag.lastSlot)));
-
-    if (wasMoved) {
-      try {
-        drawerTrackRef.current?.releasePointerCapture(e.pointerId);
-      } catch {
-        // Ignore release errors
+        applyDrawerCapsuleDrag(nextSlot);
+        setDrawerDragHighlightIndex(nextIdx);
+        setPreviewPage(MOBILE_DRAWER_ITEMS[nextIdx].id);
+      } else {
+        if (ev.cancelable) ev.preventDefault();
+        drag.lastSlot = nextSlot;
+        // Coalesce capsule transform writes onto native display vsync (60/90/120/144Hz)
+        if (drawerRafRef.current === null) {
+          drawerRafRef.current = window.requestAnimationFrame(() => {
+            drawerRafRef.current = null;
+            if (drawerDragRef.current.active && drawerDragRef.current.moved) {
+              applyDrawerCapsuleDrag(drawerDragRef.current.lastSlot);
+            }
+          });
+        }
+        if (nextIdx !== drag.lastIndex) {
+          drag.lastIndex = nextIdx;
+          setDrawerDragHighlightIndex(nextIdx);
+          setPreviewPage(MOBILE_DRAWER_ITEMS[nextIdx].id);
+        }
       }
-      window.setTimeout(() => {
-        drawerSuppressClickRef.current = false;
-      }, 0);
-    }
-
-    drawerDragRef.current = {
-      active: false,
-      pointerId: null,
-      startY: 0,
-      rectTop: 0,
-      rectHeight: 0,
-      moved: false,
-      lastSlot: 0,
-      lastIndex: -1,
     };
 
-    if (wasMoved && shouldCommit) {
-      const targetItem = MOBILE_DRAWER_ITEMS[targetIdx];
-      snapDrawerCapsule(targetIdx, true);
-      setDrawerDragHighlightIndex(null);
-      setPreviewPage(null);
-      if (targetItem) {
-        handleMobileNavSelect(targetItem.id);
+    const finish = (ev, shouldCommit) => {
+      const drag = drawerDragRef.current;
+      if (!drag.active || drag.pointerId !== ev.pointerId) return;
+
+      drawerDragCleanupRef.current?.();
+      if (drawerRafRef.current !== null) {
+        window.cancelAnimationFrame(drawerRafRef.current);
+        drawerRafRef.current = null;
       }
-    } else {
-      snapDrawerCapsule(drawerRestingSlot, drawerActiveIndex >= 0);
-      setDrawerDragHighlightIndex(null);
-      setPreviewPage(null);
-    }
+
+      const wasMoved = drag.moved;
+      const targetIdx = Math.max(0, Math.min(MOBILE_DRAWER_LAST_INDEX, Math.round(drag.lastSlot)));
+
+      if (wasMoved) {
+        if (drawerClickResetRef.current) window.clearTimeout(drawerClickResetRef.current);
+        drawerClickResetRef.current = window.setTimeout(() => {
+          drawerClickResetRef.current = null;
+          drawerSuppressClickRef.current = false;
+        }, 180);
+      }
+
+      drawerDragRef.current = {
+        active: false,
+        pointerId: null,
+        startY: 0,
+        rectTop: 0,
+        rectHeight: 0,
+        moved: false,
+        lastSlot: 0,
+        lastIndex: -1,
+      };
+
+      if (wasMoved && shouldCommit) {
+        const targetItem = MOBILE_DRAWER_ITEMS[targetIdx];
+        snapDrawerCapsule(targetIdx, true);
+        setDrawerDragHighlightIndex(null);
+        setPreviewPage(null);
+        if (targetItem) {
+          handleMobileNavSelect(targetItem.id);
+        }
+      } else {
+        snapDrawerCapsule(drawerRestingSlot, drawerActiveIndex >= 0);
+        setDrawerDragHighlightIndex(null);
+        setPreviewPage(null);
+      }
+    };
+
+    const onUp = (ev) => finish(ev, true);
+    const onCancel = (ev) => finish(ev, false);
+
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    drawerDragCleanupRef.current = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      drawerDragCleanupRef.current = null;
+    };
   };
 
   return (
@@ -838,12 +857,8 @@ export default function App() {
             ref={drawerTrackRef}
             aria-label="Mobile navigation"
             onPointerDown={handleDrawerPointerDown}
-            onPointerMove={handleDrawerPointerMove}
-            onPointerUp={(e) => finishDrawerDrag(e, true)}
-            onPointerCancel={(e) => finishDrawerDrag(e, false)}
-            onLostPointerCapture={(e) => finishDrawerDrag(e, false)}
             style={{ touchAction: 'none', overscrollBehavior: 'contain', WebkitTouchCallout: 'none' }}
-            className="mt-mobile-drawer-inner relative my-auto flex select-none flex-col"
+            className="mt-slide-track mt-mobile-drawer-inner relative my-auto flex select-none flex-col"
           >
             {/* Idle gold backing aligned strictly to slot 6 (Register) */}
             <div

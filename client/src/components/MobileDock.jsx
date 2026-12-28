@@ -38,6 +38,9 @@ export default function MobileDock({
   const trackRef = useRef(null);
   const capsuleRef = useRef(null);
   const rafRef = useRef(null);
+  const clickResetTimerRef = useRef(null);
+  const pendingClearTimerRef = useRef(null);
+  const dragCleanupRef = useRef(null);
   const dragStateRef = useRef({
     active: false,
     pointerId: null,
@@ -51,23 +54,31 @@ export default function MobileDock({
   const suppressClickRef = useRef(false);
 
   const [dragHighlightIndex, setDragHighlightIndex] = useState(null);
+  const [pendingTarget, setPendingTarget] = useState(null);
 
   const activeIndex = DOCK_ITEMS.findIndex((item) => item.id === activePage);
+  const pendingIndex =
+    pendingTarget && pendingTarget.targetId !== activePage ? pendingTarget.index : null;
   const isDragging = dragHighlightIndex !== null;
-  const highlightedIndex = isDragging ? dragHighlightIndex : activeIndex;
-  const showCapsule = isDragging || activeIndex >= 0;
-  const restingSlot = activeIndex >= 0 ? activeIndex : 0;
+  const highlightedIndex = isDragging
+    ? dragHighlightIndex
+    : pendingIndex !== null
+      ? pendingIndex
+      : activeIndex;
+  const showCapsule = isDragging || pendingIndex !== null || activeIndex >= 0;
+  const restingSlot = pendingIndex !== null ? pendingIndex : activeIndex >= 0 ? activeIndex : 0;
 
   useEffect(() => {
     return () => {
-      if (rafRef.current !== null) {
-        window.cancelAnimationFrame(rafRef.current);
-      }
+      if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
+      if (clickResetTimerRef.current) window.clearTimeout(clickResetTimerRef.current);
+      if (pendingClearTimerRef.current) window.clearTimeout(pendingClearTimerRef.current);
+      dragCleanupRef.current?.();
     };
   }, []);
 
   // Only sync resting capsule position when not dragging so React never snaps the
-  // capsule back to an integer slot mid-swipe.
+  // capsule back to an integer slot mid-swipe or during deck settle.
   useLayoutEffect(() => {
     const el = capsuleRef.current;
     if (!el || (dragStateRef.current.active && dragStateRef.current.moved)) return;
@@ -98,8 +109,18 @@ export default function MobileDock({
     return Math.max(0, Math.min(LAST_INDEX, raw));
   };
 
-  const navigateToItem = (item) => {
+  const schedulePendingIndex = (idx) => {
+    if (pendingClearTimerRef.current) window.clearTimeout(pendingClearTimerRef.current);
+    setPendingTarget({ targetId: DOCK_ITEMS[idx].id, index: idx });
+    pendingClearTimerRef.current = window.setTimeout(() => {
+      pendingClearTimerRef.current = null;
+      setPendingTarget(null);
+    }, 360);
+  };
+
+  const navigateToItem = (item, idx) => {
     if (!item || item.id === activePage) return;
+    schedulePendingIndex(idx);
     if (onTabTap) {
       onTabTap(item.id);
       return;
@@ -115,8 +136,13 @@ export default function MobileDock({
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const el = trackRef.current;
     if (!el) return;
-    const rect = el.getBoundingClientRect();
+    dragCleanupRef.current?.();
+    if (clickResetTimerRef.current) {
+      window.clearTimeout(clickResetTimerRef.current);
+      clickResetTimerRef.current = null;
+    }
     suppressClickRef.current = false;
+    const rect = el.getBoundingClientRect();
     const initialSlot = slotFromClientX(e.clientX, rect.left, rect.width);
     dragStateRef.current = {
       active: true,
@@ -128,116 +154,126 @@ export default function MobileDock({
       lastSlot: initialSlot,
       lastIndex: Math.round(initialSlot),
     };
-  };
 
-  const handlePointerMove = (e) => {
-    const drag = dragStateRef.current;
-    if (!drag.active || drag.pointerId !== e.pointerId) return;
+    const onMove = (ev) => {
+      const drag = dragStateRef.current;
+      if (!drag.active || drag.pointerId !== ev.pointerId) return;
 
-    const nextSlot = slotFromClientX(e.clientX, drag.rectLeft, drag.rectWidth);
-    const nextIndex = Math.max(0, Math.min(LAST_INDEX, Math.round(nextSlot)));
+      const nextSlot = slotFromClientX(ev.clientX, drag.rectLeft, drag.rectWidth);
+      const nextIndex = Math.max(0, Math.min(LAST_INDEX, Math.round(nextSlot)));
 
-    if (!drag.moved) {
-      if (Math.abs(e.clientX - drag.startX) < 3) return;
-      drag.moved = true;
-      drag.lastSlot = nextSlot;
-      drag.lastIndex = nextIndex;
-      suppressClickRef.current = true;
-      try {
-        trackRef.current?.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore capture errors on browsers that disallow capture for this pointer
-      }
-      if (capsuleRef.current) {
-        capsuleRef.current.style.transition = 'none';
-      }
-      applyCapsuleDragTransform(nextSlot);
-      setDragHighlightIndex(nextIndex);
-      if (onSwitchStart) {
-        onSwitchStart(activeIndex >= 0 ? activeIndex : nextSlot);
+      if (!drag.moved) {
+        if (Math.abs(ev.clientX - drag.startX) < 3) return;
+        if (ev.cancelable) ev.preventDefault();
+        drag.moved = true;
+        drag.lastSlot = nextSlot;
+        drag.lastIndex = nextIndex;
+        suppressClickRef.current = true;
+        if (capsuleRef.current) {
+          capsuleRef.current.style.transition = 'none';
+        }
+        applyCapsuleDragTransform(nextSlot);
+        setDragHighlightIndex(nextIndex);
+        if (onSwitchStart) {
+          onSwitchStart(activeIndex >= 0 ? activeIndex : nextSlot);
+        } else {
+          onPreviewChange?.(DOCK_ITEMS[nextIndex].id, false);
+        }
       } else {
-        onPreviewChange?.(DOCK_ITEMS[nextIndex].id, false);
-      }
-      return;
-    }
-
-    drag.lastSlot = nextSlot;
-
-    // Coalesce capsule + app-switcher card transforms onto native display vsync
-    if (rafRef.current === null) {
-      rafRef.current = window.requestAnimationFrame(() => {
-        rafRef.current = null;
-        if (dragStateRef.current.active && dragStateRef.current.moved) {
-          applyCapsuleDragTransform(dragStateRef.current.lastSlot);
-          if (onSwitchMove) {
-            onSwitchMove(dragStateRef.current.lastSlot);
+        if (ev.cancelable) ev.preventDefault();
+        drag.lastSlot = nextSlot;
+        // Coalesce capsule + app-switcher card transforms onto native display vsync
+        if (rafRef.current === null) {
+          rafRef.current = window.requestAnimationFrame(() => {
+            rafRef.current = null;
+            if (dragStateRef.current.active && dragStateRef.current.moved) {
+              applyCapsuleDragTransform(dragStateRef.current.lastSlot);
+              if (onSwitchMove) {
+                onSwitchMove(dragStateRef.current.lastSlot);
+              }
+            }
+          });
+        }
+        if (nextIndex !== drag.lastIndex) {
+          drag.lastIndex = nextIndex;
+          setDragHighlightIndex(nextIndex);
+          if (!onSwitchMove) {
+            onPreviewChange?.(DOCK_ITEMS[nextIndex].id, false);
           }
         }
-      });
-    }
-
-    if (nextIndex !== drag.lastIndex) {
-      drag.lastIndex = nextIndex;
-      setDragHighlightIndex(nextIndex);
-      if (!onSwitchMove) {
-        onPreviewChange?.(DOCK_ITEMS[nextIndex].id, false);
       }
-    }
-  };
-
-  const finishDrag = (e, shouldCommit) => {
-    const drag = dragStateRef.current;
-    if (!drag.active || drag.pointerId !== e.pointerId) return;
-
-    if (rafRef.current !== null) {
-      window.cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-
-    const wasMoved = drag.moved;
-    const targetIdx = Math.max(0, Math.min(LAST_INDEX, Math.round(drag.lastSlot)));
-    const targetItem = DOCK_ITEMS[targetIdx];
-
-    if (wasMoved) {
-      try {
-        trackRef.current?.releasePointerCapture(e.pointerId);
-      } catch {
-        // Ignore release errors
-      }
-      window.setTimeout(() => {
-        suppressClickRef.current = false;
-      }, 0);
-    }
-
-    dragStateRef.current = {
-      active: false,
-      pointerId: null,
-      startX: 0,
-      rectLeft: 0,
-      rectWidth: 0,
-      moved: false,
-      lastSlot: 0,
-      lastIndex: -1,
     };
 
-    if (wasMoved) {
-      const willNavigate = shouldCommit && targetItem && targetItem.id !== activePage;
-      snapCapsuleToSlot(willNavigate ? targetIdx : restingSlot, willNavigate || activeIndex >= 0);
-      setDragHighlightIndex(null);
-      if (onSwitchEnd) {
-        onSwitchEnd(willNavigate ? targetIdx : restingSlot, Boolean(shouldCommit));
-      } else if (willNavigate) {
-        onPreviewChange?.(null, false);
-        navigateToItem(targetItem);
-      } else {
-        onPreviewChange?.(null, true);
+    const finish = (ev, shouldCommit) => {
+      const drag = dragStateRef.current;
+      if (!drag.active || drag.pointerId !== ev.pointerId) return;
+
+      dragCleanupRef.current?.();
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
       }
-    } else {
-      setDragHighlightIndex(null);
-    }
+
+      const wasMoved = drag.moved;
+      const targetIdx = Math.max(0, Math.min(LAST_INDEX, Math.round(drag.lastSlot)));
+      const targetItem = DOCK_ITEMS[targetIdx];
+
+      if (wasMoved) {
+        if (clickResetTimerRef.current) window.clearTimeout(clickResetTimerRef.current);
+        clickResetTimerRef.current = window.setTimeout(() => {
+          clickResetTimerRef.current = null;
+          suppressClickRef.current = false;
+        }, 180);
+      }
+
+      dragStateRef.current = {
+        active: false,
+        pointerId: null,
+        startX: 0,
+        rectLeft: 0,
+        rectWidth: 0,
+        moved: false,
+        lastSlot: 0,
+        lastIndex: -1,
+      };
+
+      if (wasMoved) {
+        const willNavigate = shouldCommit && targetItem && targetItem.id !== activePage;
+        const fallbackIdx = activeIndex >= 0 ? activeIndex : 0;
+        const destIdx = willNavigate ? targetIdx : fallbackIdx;
+        snapCapsuleToSlot(destIdx, willNavigate || activeIndex >= 0);
+        if (willNavigate) {
+          schedulePendingIndex(targetIdx);
+        }
+        setDragHighlightIndex(null);
+        if (onSwitchEnd) {
+          onSwitchEnd(destIdx, Boolean(shouldCommit));
+        } else if (willNavigate) {
+          onPreviewChange?.(null, false);
+          navigateToItem(targetItem, targetIdx);
+        } else {
+          onPreviewChange?.(null, true);
+        }
+      } else {
+        setDragHighlightIndex(null);
+      }
+    };
+
+    const onUp = (ev) => finish(ev, true);
+    const onCancel = (ev) => finish(ev, false);
+
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    dragCleanupRef.current = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      dragCleanupRef.current = null;
+    };
   };
 
-  const handleItemClick = (e, item) => {
+  const handleItemClick = (e, item, index) => {
     if (suppressClickRef.current) {
       e.preventDefault();
       e.stopPropagation();
@@ -246,6 +282,8 @@ export default function MobileDock({
     }
     if (onTabTap && item.id !== activePage) {
       e.preventDefault();
+      snapCapsuleToSlot(index, true);
+      schedulePendingIndex(index);
       onTabTap(item.id);
       return;
     }
@@ -281,12 +319,8 @@ export default function MobileDock({
         <div
           ref={trackRef}
           onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={(e) => finishDrag(e, true)}
-          onPointerCancel={(e) => finishDrag(e, false)}
-          onLostPointerCapture={(e) => finishDrag(e, false)}
           style={{ touchAction: 'none', overscrollBehavior: 'contain' }}
-          className="relative grid h-[46px] w-full grid-cols-6 items-stretch"
+          className="mt-slide-track relative grid h-[46px] w-full grid-cols-6 items-stretch"
         >
           {/* Idle gold backing strictly aligned to slot 6 so the crimson capsule glides over it */}
           <span
@@ -350,7 +384,7 @@ export default function MobileDock({
                 <button
                   key={id}
                   type="button"
-                  onClick={(e) => handleItemClick(e, { id, href })}
+                  onClick={(e) => handleItemClick(e, { id, href }, index)}
                   aria-label={label}
                   aria-current={isCurrent ? 'page' : undefined}
                   className={`${itemClasses} cursor-pointer`}
@@ -365,7 +399,7 @@ export default function MobileDock({
                 key={id}
                 href={href}
                 draggable={false}
-                onClick={(e) => handleItemClick(e, { id, href })}
+                onClick={(e) => handleItemClick(e, { id, href }, index)}
                 aria-label={label}
                 aria-current={isCurrent ? 'page' : undefined}
                 className={itemClasses}

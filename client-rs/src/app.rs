@@ -861,7 +861,7 @@ pub fn App() -> impl IntoView {
             }
             set_timeout(
                 move || drawer_suppress_click.set_value(false),
-                Duration::from_millis(0),
+                Duration::from_millis(180),
             );
         }
         drawer_drag_active.set_value(false);
@@ -1460,9 +1460,8 @@ pub fn App() -> impl IntoView {
                         on:pointermove=on_drawer_pointer_move
                         on:pointerup=move |ev| finish_drawer_drag(ev, true)
                         on:pointercancel=move |ev| finish_drawer_drag(ev, false)
-                        on:lostpointercapture=move |ev| finish_drawer_drag(ev, false)
                         style="touch-action: none; overscroll-behavior: contain; -webkit-touch-callout: none;"
-                        class="mt-mobile-drawer-inner relative my-auto flex select-none flex-col"
+                        class="mt-slide-track mt-mobile-drawer-inner relative my-auto flex select-none flex-col"
                     >
                         <div
                             aria-hidden="true"
@@ -1796,10 +1795,14 @@ pub fn App() -> impl IntoView {
                                 String::new()
                             };
 
+                            let cur_slot = deck_slot.get_value();
+                            let card_a_init = format!("transform: translate3d({}%, 0, 0);", (pair_a as f64 - cur_slot) * 100.0);
+                            let card_b_init = format!("transform: translate3d({}%, 0, 0);", (pair_b as f64 - cur_slot) * 100.0);
+
                             let menu_closed: Signal<bool> = Signal::derive(|| false);
 
                             view! {
-                                <div node_ref=deck_card_a_ref class="mt-app-deck-card">
+                                <div node_ref=deck_card_a_ref class="mt-app-deck-card" style=card_a_init>
                                     <div class="flex min-h-screen flex-col" style=card_a_style>
                                         <InstitutionalHeader />
                                         <Navbar mobile_menu_open=menu_closed on_toggle_mobile_menu=noop_toggle />
@@ -1808,7 +1811,7 @@ pub fn App() -> impl IntoView {
                                     </div>
                                 </div>
                                 {(pair_b != pair_a).then(|| view! {
-                                    <div node_ref=deck_card_b_ref class="mt-app-deck-card">
+                                    <div node_ref=deck_card_b_ref class="mt-app-deck-card" style=card_b_init>
                                         <div class="flex min-h-screen flex-col" style=card_b_style>
                                             <InstitutionalHeader />
                                             <Navbar mobile_menu_open=menu_closed on_toggle_mobile_menu=noop_toggle />

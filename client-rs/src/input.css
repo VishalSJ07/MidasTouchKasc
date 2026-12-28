@@ -243,6 +243,20 @@ h1, h2, h3 {
   }
 }
 
+/* Lock touch gestures & text selection on every descendant inside slide tracks */
+.mt-slide-track,
+.mt-slide-track * {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.mt-slide-track svg,
+.mt-slide-track img {
+  pointer-events: none;
+}
+
 /* ---- 3D Gold Coin Flip for Hero Crest (mobile only < 768px; same crest on both sides) ---- */
 .mt-coin-scene {
   perspective: 1100px;

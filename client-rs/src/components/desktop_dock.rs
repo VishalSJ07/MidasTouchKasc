@@ -222,7 +222,7 @@ pub fn DesktopDock(
             }
             set_timeout(
                 move || suppress_click.set_value(false),
-                Duration::from_millis(0),
+                Duration::from_millis(180),
             );
         }
         drag_active.set_value(false);
@@ -276,9 +276,8 @@ pub fn DesktopDock(
                     on:pointermove=on_pointer_move
                     on:pointerup=move |ev| finish_drag(ev, true)
                     on:pointercancel=move |ev| finish_drag(ev, false)
-                    on:lostpointercapture=move |ev| finish_drag(ev, false)
                     style="touch-action: none; overscroll-behavior: contain;"
-                    class="relative grid h-[42px] w-full grid-cols-6 items-stretch"
+                    class="mt-slide-track relative grid h-[42px] w-full grid-cols-6 items-stretch"
                 >
                     <span
                         aria-hidden="true"

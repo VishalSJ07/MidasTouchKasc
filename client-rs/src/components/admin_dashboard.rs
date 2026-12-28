@@ -227,7 +227,7 @@ fn AdminSidebarNav(
             }
             set_timeout(
                 move || suppress_click.set_value(false),
-                Duration::from_millis(0),
+                Duration::from_millis(180),
             );
         }
         drag_active.set_value(false);
@@ -263,9 +263,8 @@ fn AdminSidebarNav(
             on:pointermove=on_pointer_move
             on:pointerup=move |ev| finish_drag(ev, true)
             on:pointercancel=move |ev| finish_drag(ev, false)
-            on:lostpointercapture=move |ev| finish_drag(ev, false)
             style="touch-action: none; overscroll-behavior: contain; -webkit-touch-callout: none;"
-            class="relative flex select-none flex-col"
+            class="mt-slide-track relative flex select-none flex-col"
         >
             <div
                 node_ref=capsule_ref
@@ -1516,7 +1515,7 @@ pub fn AdminDashboard(on_back_to_site: Callback<()>) -> impl IntoView {
                         <div class="fixed inset-0 z-50 lg:hidden">
                             <div
                                 on:click=move |_| mobile_sidebar_open.set(false)
-                                class="mt-anim-fade-in fixed inset-0 bg-[#1E1B26]/45"
+                                class="mt-anim-fade-in fixed inset-0 bg-[#1E1B26]/30"
                             />
                             <aside class="mt-anim-sidebar-in relative z-10 h-full w-[256px] max-w-[82vw] border-r border-[#E6E3EE] bg-[#FFFFFF] shadow-xl">
                                 <button
@@ -1548,7 +1547,12 @@ pub fn AdminDashboard(on_back_to_site: Callback<()>) -> impl IntoView {
                                             active_tab=active_tab
                                             preview_tab=preview_tab
                                             aria_label="Admin mobile navigation"
-                                            on_select_done=Callback::new(move |_: ()| mobile_sidebar_open.set(false))
+                                            on_select_done=Callback::new(move |_: ()| {
+                                                set_timeout(
+                                                    move || mobile_sidebar_open.set(false),
+                                                    Duration::from_millis(160),
+                                                );
+                                            })
                                         />
                                     </div>
 

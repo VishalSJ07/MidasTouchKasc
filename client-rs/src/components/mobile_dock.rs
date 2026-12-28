@@ -85,6 +85,8 @@ pub fn MobileDock(
     let track_ref: NodeRef<html::Div> = NodeRef::new();
     let capsule_ref: NodeRef<html::Span> = NodeRef::new();
     let drag_highlight = RwSignal::new(Option::<usize>::None);
+    let pending_idx = RwSignal::new(Option::<usize>::None);
+    let pending_gen = RwSignal::new(0u32);
     let drag_active = StoredValue::new(false);
     let drag_pointer_id = StoredValue::new(0i32);
     let drag_start_x = StoredValue::new(0i32);
@@ -101,10 +103,37 @@ pub fn MobileDock(
         DOCK_ITEMS.iter().position(|(id, _, _)| *id == current)
     };
 
-    let highlighted_index = move || drag_highlight.get().or_else(active_index);
+    let highlighted_index = move || {
+        drag_highlight
+            .get()
+            .or_else(|| pending_idx.get())
+            .or_else(active_index)
+    };
+
+    let schedule_pending = move |idx: usize| {
+        let my_gen = pending_gen.get_untracked().wrapping_add(1);
+        pending_gen.set(my_gen);
+        pending_idx.set(Some(idx));
+        set_timeout(
+            move || {
+                if pending_gen.get_untracked() == my_gen {
+                    pending_idx.set(None);
+                }
+            },
+            Duration::from_millis(360),
+        );
+    };
 
     Effect::new(move |_| {
         let cur_idx = active_index();
+        if let Some(p) = pending_idx.get() {
+            if cur_idx == Some(p) {
+                pending_gen.update(|g| *g = g.wrapping_add(1));
+                pending_idx.set(None);
+            } else {
+                return;
+            }
+        }
         if drag_active.get_value() && drag_moved.get_value() {
             return;
         }
@@ -244,7 +273,7 @@ pub fn MobileDock(
             }
             set_timeout(
                 move || suppress_click.set_value(false),
-                Duration::from_millis(0),
+                Duration::from_millis(180),
             );
         }
         drag_active.set_value(false);
@@ -264,6 +293,9 @@ pub fn MobileDock(
                 cur_pos.unwrap_or(0)
             };
             snap_capsule_to_slot(capsule_ref, rest_idx as f64, will_navigate || cur_pos.is_some());
+            if will_navigate {
+                schedule_pending(target_idx);
+            }
             drag_highlight.set(None);
             if let Some(cb) = on_switch_end {
                 cb.run((rest_idx, commit));
@@ -302,9 +334,8 @@ pub fn MobileDock(
                     on:pointermove=on_pointer_move
                     on:pointerup=move |ev| finish_drag(ev, true)
                     on:pointercancel=move |ev| finish_drag(ev, false)
-                    on:lostpointercapture=move |ev| finish_drag(ev, false)
                     style="touch-action: none; overscroll-behavior: contain;"
-                    class="relative grid h-[46px] w-full grid-cols-6 items-stretch"
+                    class="mt-slide-track relative grid h-[46px] w-full grid-cols-6 items-stretch"
                 >
                     // Idle gold backing strictly aligned to slot 6 (Register)
                     <span
@@ -337,6 +368,8 @@ pub fn MobileDock(
                                 if let Some(cb) = on_tab_tap {
                                     if active_page.get_untracked() != id {
                                         ev.prevent_default();
+                                        snap_capsule_to_slot(capsule_ref, index as f64, true);
+                                        schedule_pending(index);
                                         cb.run(id);
                                     }
                                 }
@@ -350,6 +383,8 @@ pub fn MobileDock(
                                 }
                                 if let Some(cb) = on_tab_tap {
                                     if active_page.get_untracked() != "register" {
+                                        snap_capsule_to_slot(capsule_ref, index as f64, true);
+                                        schedule_pending(index);
                                         cb.run("register");
                                         return;
                                     }

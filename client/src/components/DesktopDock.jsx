@@ -28,6 +28,9 @@ export default function DesktopDock({ activePage = 'home', onRegisterClick, onPr
   const trackRef = useRef(null);
   const capsuleRef = useRef(null);
   const rafRef = useRef(null);
+  const clickResetTimerRef = useRef(null);
+  const pendingClearTimerRef = useRef(null);
+  const dragCleanupRef = useRef(null);
   const dragStateRef = useRef({
     active: false,
     pointerId: null,
@@ -41,18 +44,26 @@ export default function DesktopDock({ activePage = 'home', onRegisterClick, onPr
   const suppressClickRef = useRef(false);
 
   const [dragHighlightIndex, setDragHighlightIndex] = useState(null);
+  const [pendingTarget, setPendingTarget] = useState(null);
 
   const activeIndex = DOCK_ITEMS.findIndex((item) => item.id === activePage);
+  const pendingIndex =
+    pendingTarget && pendingTarget.targetId !== activePage ? pendingTarget.index : null;
   const isDragging = dragHighlightIndex !== null;
-  const highlightedIndex = isDragging ? dragHighlightIndex : activeIndex;
-  const showCapsule = isDragging || activeIndex >= 0;
-  const restingSlot = activeIndex >= 0 ? activeIndex : 0;
+  const effectiveIndex = isDragging
+    ? dragHighlightIndex
+    : pendingIndex !== null
+      ? pendingIndex
+      : activeIndex;
+  const showCapsule = isDragging || pendingIndex !== null || activeIndex >= 0;
+  const restingSlot = pendingIndex !== null ? pendingIndex : activeIndex >= 0 ? activeIndex : 0;
 
   useEffect(() => {
     return () => {
-      if (rafRef.current !== null) {
-        window.cancelAnimationFrame(rafRef.current);
-      }
+      if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
+      if (clickResetTimerRef.current) window.clearTimeout(clickResetTimerRef.current);
+      if (pendingClearTimerRef.current) window.clearTimeout(pendingClearTimerRef.current);
+      dragCleanupRef.current?.();
     };
   }, []);
 
@@ -97,12 +108,26 @@ export default function DesktopDock({ activePage = 'home', onRegisterClick, onPr
     pushRoute(item.id);
   };
 
+  const schedulePendingIndex = (idx) => {
+    if (pendingClearTimerRef.current) window.clearTimeout(pendingClearTimerRef.current);
+    setPendingTarget({ targetId: DOCK_ITEMS[idx].id, index: idx });
+    pendingClearTimerRef.current = window.setTimeout(() => {
+      pendingClearTimerRef.current = null;
+      setPendingTarget(null);
+    }, 320);
+  };
+
   const handlePointerDown = (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const track = trackRef.current;
     if (!track) return;
-    const rect = track.getBoundingClientRect();
+    dragCleanupRef.current?.();
+    if (clickResetTimerRef.current) {
+      window.clearTimeout(clickResetTimerRef.current);
+      clickResetTimerRef.current = null;
+    }
     suppressClickRef.current = false;
+    const rect = track.getBoundingClientRect();
     const initialSlot = slotFromClientX(e.clientX, rect.left, rect.width);
     dragStateRef.current = {
       active: true,
@@ -114,109 +139,119 @@ export default function DesktopDock({ activePage = 'home', onRegisterClick, onPr
       lastSlot: initialSlot,
       lastIndex: Math.round(initialSlot),
     };
-  };
 
-  const handlePointerMove = (e) => {
-    const drag = dragStateRef.current;
-    if (!drag.active || drag.pointerId !== e.pointerId) return;
+    const onMove = (ev) => {
+      const drag = dragStateRef.current;
+      if (!drag.active || drag.pointerId !== ev.pointerId) return;
 
-    const nextSlot = slotFromClientX(e.clientX, drag.rectLeft, drag.rectWidth);
-    const nextIndex = Math.max(0, Math.min(LAST_INDEX, Math.round(nextSlot)));
+      const nextSlot = slotFromClientX(ev.clientX, drag.rectLeft, drag.rectWidth);
+      const nextIndex = Math.max(0, Math.min(LAST_INDEX, Math.round(nextSlot)));
 
-    if (!drag.moved) {
-      if (Math.abs(e.clientX - drag.startX) < 3) return;
-      drag.moved = true;
-      drag.lastSlot = nextSlot;
-      drag.lastIndex = nextIndex;
-      suppressClickRef.current = true;
-      try {
-        trackRef.current?.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignore capture errors
-      }
-      if (capsuleRef.current) {
-        capsuleRef.current.style.transition = 'none';
-      }
-      applyCapsuleDragTransform(nextSlot);
-      setDragHighlightIndex(nextIndex);
-      onPreviewChange?.(DOCK_ITEMS[nextIndex].id, false);
-      return;
-    }
-
-    drag.lastSlot = nextSlot;
-
-    if (rafRef.current === null) {
-      rafRef.current = window.requestAnimationFrame(() => {
-        rafRef.current = null;
-        if (dragStateRef.current.active && dragStateRef.current.moved) {
-          applyCapsuleDragTransform(dragStateRef.current.lastSlot);
+      if (!drag.moved) {
+        if (Math.abs(ev.clientX - drag.startX) < 3) return;
+        drag.moved = true;
+        drag.lastSlot = nextSlot;
+        drag.lastIndex = nextIndex;
+        suppressClickRef.current = true;
+        if (capsuleRef.current) {
+          capsuleRef.current.style.transition = 'none';
         }
-      });
-    }
-
-    if (nextIndex !== drag.lastIndex) {
-      drag.lastIndex = nextIndex;
-      setDragHighlightIndex(nextIndex);
-      onPreviewChange?.(DOCK_ITEMS[nextIndex].id, false);
-    }
-  };
-
-  const finishDrag = (e, shouldCommit) => {
-    const drag = dragStateRef.current;
-    if (!drag.active || drag.pointerId !== e.pointerId) return;
-
-    if (rafRef.current !== null) {
-      window.cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-
-    const wasMoved = drag.moved;
-    const targetIdx = Math.max(0, Math.min(LAST_INDEX, Math.round(drag.lastSlot)));
-    const targetItem = DOCK_ITEMS[targetIdx];
-
-    if (wasMoved) {
-      try {
-        trackRef.current?.releasePointerCapture(e.pointerId);
-      } catch {
-        // Ignore release errors
+        applyCapsuleDragTransform(nextSlot);
+        setDragHighlightIndex(nextIndex);
+        onPreviewChange?.(DOCK_ITEMS[nextIndex].id, false);
+      } else {
+        if (ev.cancelable) ev.preventDefault();
+        drag.lastSlot = nextSlot;
+        if (rafRef.current === null) {
+          rafRef.current = window.requestAnimationFrame(() => {
+            rafRef.current = null;
+            if (dragStateRef.current.active && dragStateRef.current.moved) {
+              applyCapsuleDragTransform(dragStateRef.current.lastSlot);
+            }
+          });
+        }
+        if (nextIndex !== drag.lastIndex) {
+          drag.lastIndex = nextIndex;
+          setDragHighlightIndex(nextIndex);
+          onPreviewChange?.(DOCK_ITEMS[nextIndex].id, false);
+        }
       }
-      window.setTimeout(() => {
-        suppressClickRef.current = false;
-      }, 0);
-    }
-
-    dragStateRef.current = {
-      active: false,
-      pointerId: null,
-      startX: 0,
-      rectLeft: 0,
-      rectWidth: 0,
-      moved: false,
-      lastSlot: 0,
-      lastIndex: -1,
     };
 
-    if (wasMoved) {
-      const willNavigate = shouldCommit && targetItem && targetItem.id !== activePage;
-      snapCapsuleToSlot(willNavigate ? targetIdx : restingSlot, willNavigate || activeIndex >= 0);
-      setDragHighlightIndex(null);
-      if (willNavigate) {
-        onPreviewChange?.(null, false);
-        navigateToItem(targetItem);
-      } else {
-        onPreviewChange?.(null, true);
+    const finish = (ev, shouldCommit) => {
+      const drag = dragStateRef.current;
+      if (!drag.active || drag.pointerId !== ev.pointerId) return;
+
+      dragCleanupRef.current?.();
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
       }
-    } else {
-      setDragHighlightIndex(null);
-    }
+
+      const wasMoved = drag.moved;
+      const targetIdx = Math.max(0, Math.min(LAST_INDEX, Math.round(drag.lastSlot)));
+      const targetItem = DOCK_ITEMS[targetIdx];
+
+      if (wasMoved) {
+        if (clickResetTimerRef.current) window.clearTimeout(clickResetTimerRef.current);
+        clickResetTimerRef.current = window.setTimeout(() => {
+          clickResetTimerRef.current = null;
+          suppressClickRef.current = false;
+        }, 180);
+      }
+
+      dragStateRef.current = {
+        active: false,
+        pointerId: null,
+        startX: 0,
+        rectLeft: 0,
+        rectWidth: 0,
+        moved: false,
+        lastSlot: 0,
+        lastIndex: -1,
+      };
+
+      if (wasMoved) {
+        const willNavigate = shouldCommit && targetItem && targetItem.id !== activePage;
+        const fallbackIdx = activeIndex >= 0 ? activeIndex : 0;
+        snapCapsuleToSlot(willNavigate ? targetIdx : fallbackIdx, willNavigate || activeIndex >= 0);
+        if (willNavigate) schedulePendingIndex(targetIdx);
+        setDragHighlightIndex(null);
+        if (willNavigate) {
+          onPreviewChange?.(null, false);
+          navigateToItem(targetItem);
+        } else {
+          onPreviewChange?.(null, true);
+        }
+      } else {
+        setDragHighlightIndex(null);
+      }
+    };
+
+    const onUp = (ev) => finish(ev, true);
+    const onCancel = (ev) => finish(ev, false);
+
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    dragCleanupRef.current = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      dragCleanupRef.current = null;
+    };
   };
 
-  const handleItemClick = (e, isRegister) => {
+  const handleItemClick = (e, index, isRegister) => {
     if (suppressClickRef.current) {
       e.preventDefault();
       e.stopPropagation();
       suppressClickRef.current = false;
       return;
+    }
+    if (index !== activeIndex) {
+      snapCapsuleToSlot(index, true);
+      schedulePendingIndex(index);
     }
     if (isRegister && onRegisterClick) {
       onRegisterClick();
@@ -250,12 +285,8 @@ export default function DesktopDock({ activePage = 'home', onRegisterClick, onPr
         <div
           ref={trackRef}
           onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={(e) => finishDrag(e, true)}
-          onPointerCancel={(e) => finishDrag(e, false)}
-          onLostPointerCapture={(e) => finishDrag(e, false)}
           style={{ touchAction: 'none', overscrollBehavior: 'contain' }}
-          className="relative grid h-[42px] w-full grid-cols-6 items-stretch"
+          className="mt-slide-track relative grid h-[42px] w-full grid-cols-6 items-stretch"
         >
           {/* Thin brass divider before Register */}
           <span
@@ -289,7 +320,7 @@ export default function DesktopDock({ activePage = 'home', onRegisterClick, onPr
 
           {DOCK_ITEMS.map(({ id, href, label, Icon }, index) => {
             const isRegister = id === 'register';
-            const isHighlighted = index === highlightedIndex;
+            const isHighlighted = index === effectiveIndex;
             const isCurrent = activePage === id;
 
             const content = (
@@ -316,7 +347,7 @@ export default function DesktopDock({ activePage = 'home', onRegisterClick, onPr
                 <button
                   key={id}
                   type="button"
-                  onClick={(e) => handleItemClick(e, true)}
+                  onClick={(e) => handleItemClick(e, index, true)}
                   aria-current={isCurrent ? 'page' : undefined}
                   className={`${itemClasses} cursor-pointer`}
                 >
@@ -330,7 +361,7 @@ export default function DesktopDock({ activePage = 'home', onRegisterClick, onPr
                 key={id}
                 href={href}
                 draggable={false}
-                onClick={(e) => handleItemClick(e, false)}
+                onClick={(e) => handleItemClick(e, index, false)}
                 aria-current={isCurrent ? 'page' : undefined}
                 className={itemClasses}
               >
